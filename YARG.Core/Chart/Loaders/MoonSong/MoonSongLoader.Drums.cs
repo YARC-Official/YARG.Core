@@ -130,7 +130,10 @@ namespace YARG.Core.Chart
 
             bool isDoubleKick = pad is FourLaneDrumPad.Kick && ((moonNote.flags & Flags.InstrumentPlus) != 0);
 
-            return new DrumNote(pad, noteType, drumFlags, generalFlags, time, moonNote.tick, isDoubleKick, GetStem(pad));
+            return new DrumNote(pad, noteType, drumFlags, generalFlags, time, moonNote.tick, isDoubleKick, GetStem(pad))
+            {
+                WrittenPad = (int) GetFourLaneDrumPad(moonNote, discoFlip: false),
+            };
         }
 
         private DrumNote CreateFiveLaneDrumNote(MoonNote moonNote, Dictionary<MoonPhrase.Type, MoonPhrase> currentPhrases, List<DrumNote> notes)
@@ -265,9 +268,14 @@ namespace YARG.Core.Chart
 
         private FourLaneDrumPad GetFourLaneDrumPad(MoonNote moonNote)
         {
+            return GetFourLaneDrumPad(moonNote, _mixSetting == DrumsMixSetting.DiscoFlip);
+        }
+
+        private FourLaneDrumPad GetFourLaneDrumPad(MoonNote moonNote, bool discoFlip)
+        {
             var pad = _settings.DrumsType switch
             {
-                DrumsType.FourLane => MoonNoteToFourLane(moonNote),
+                DrumsType.FourLane => MoonNoteToFourLane(moonNote, discoFlip),
                 DrumsType.FiveLane => GetFourLaneFromFiveLane(moonNote),
                 _ => throw new InvalidOperationException($"Unexpected drums type {_settings.DrumsType}! (Drums type should have been calculated by now)")
             };
@@ -395,6 +403,11 @@ namespace YARG.Core.Chart
 
         private FourLaneDrumPad MoonNoteToFourLane(MoonNote moonNote)
         {
+            return MoonNoteToFourLane(moonNote, _mixSetting == DrumsMixSetting.DiscoFlip);
+        }
+
+        private FourLaneDrumPad MoonNoteToFourLane(MoonNote moonNote, bool discoFlip)
+        {
             var pad = moonNote.drumPad switch
             {
                 MoonNote.DrumPad.Kick   => FourLaneDrumPad.Kick,
@@ -411,7 +424,7 @@ namespace YARG.Core.Chart
                 var flags = moonNote.flags;
 
                 // Disco flip
-                if (_mixSetting == DrumsMixSetting.DiscoFlip)
+                if (discoFlip)
                 {
                     if (pad == FourLaneDrumPad.RedDrum)
                     {
@@ -479,6 +492,16 @@ namespace YARG.Core.Chart
             if ((moonNote.flags & MoonNote.Flags.ProDrums_Flam) != 0)
             {
                 flags |= DrumNoteFlags.Flam;
+            }
+
+            if (moonNote.drumPad is MoonNote.DrumPad.Red or MoonNote.DrumPad.Yellow)
+            {
+                flags |= _mixSetting switch
+                {
+                    DrumsMixSetting.DiscoFlip   => DrumNoteFlags.DiscoFlip,
+                    DrumsMixSetting.DiscoNoFlip => DrumNoteFlags.DiscoNoFlip,
+                    _                           => DrumNoteFlags.None,
+                };
             }
 
             return flags;
