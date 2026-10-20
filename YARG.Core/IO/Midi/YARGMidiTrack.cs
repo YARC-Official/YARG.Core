@@ -23,6 +23,7 @@ namespace YARG.Core.IO
             {"PART KEYS",            MidiTrackType.Keys_5},
             {"PART KEYS GHL",        MidiTrackType.Keys_6},
             {"PART DRUMS",           MidiTrackType.Drums},
+            {"PART DRUM",            MidiTrackType.Drums},
             {"PART ELITE_DRUMS",     MidiTrackType.EliteDrums},
             {"PART VOCALS",          MidiTrackType.Vocals},
             {"PART HARM1",           MidiTrackType.Harm1},
