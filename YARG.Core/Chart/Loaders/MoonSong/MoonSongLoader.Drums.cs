@@ -13,6 +13,10 @@ namespace YARG.Core.Chart
     {
         private DrumsMixSetting _mixSetting = DrumsMixSetting.None;
 
+        // The difficulty and tick of the mix event that set _mixSetting, to choose between mix events at one tick
+        private Difficulty? _mixDifficulty;
+        private uint _mixTick;
+
         public InstrumentTrack<DrumNote> LoadDrumsTrack(Instrument instrument, InstrumentTrack<EliteDrumNote>? eliteDrumsFallback)
         {
             return instrument.ToNativeGameMode() switch
@@ -77,6 +81,7 @@ namespace YARG.Core.Chart
             CreateNoteDelegate<DrumNote> createNote)
         {
             _mixSetting = DrumsMixSetting.None;
+            _mixDifficulty = null;
             return LoadDifficulty(instrument, difficulty, createNote, HandleTextEvent, finalPassDelegate: DrumsFinalPass);
         }
 
@@ -242,7 +247,26 @@ namespace YARG.Core.Chart
             if (difficulty != currentDiff)
                 return;
 
+            // Of two mix events at one tick, one that turns the flip off wins, then d, then dnoflip,
+            // whichever order they come in
+            if (_mixDifficulty == _currentDifficulty && _mixTick == text.tick &&
+                GetMixPriority(setting) < GetMixPriority(_mixSetting))
+                return;
+
             _mixSetting = setting;
+            _mixDifficulty = _currentDifficulty;
+            _mixTick = text.tick;
+        }
+
+        private static int GetMixPriority(DrumsMixSetting setting)
+        {
+            return setting switch
+            {
+                DrumsMixSetting.DiscoNoFlip => 0,
+                DrumsMixSetting.DiscoFlip   => 1,
+                // Every other setting turns the flip off
+                _                           => 2,
+            };
         }
 
         // Left as an example of how to use phrase validation/replacement despite being no longer required
@@ -488,6 +512,7 @@ namespace YARG.Core.Chart
             Difficulty difficulty, CreateNoteDelegate<DrumNote> createNote, ProcessTextDelegate? processText = null)
         {
             _mixSetting = DrumsMixSetting.None;
+            _mixDifficulty = null;
             var downchart = _downCharts![difficulty];
 
             var notes = GetNotes(downchart, difficulty, createNote, processText);
