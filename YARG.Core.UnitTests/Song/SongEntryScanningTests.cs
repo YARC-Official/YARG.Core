@@ -167,6 +167,63 @@ public class SongEntryScanningTests
         }
     }
 
+    [TestCase(MidIOHelper.GUITAR_TRACK)]
+    [TestCase(MidIOHelper.GH1_GUITAR_TRACK)]
+    public void ParseMidi_ReadsOnlyTheFirstTrackOfAPartWhenItHasNoNotes(string firstName)
+    {
+        var data = WriteMidi(MakeSyncTrack(), new TrackChunk(new SequenceTrackNameEvent(firstName)), MakeGuitarTrack());
+
+        var (result, parts) = ParseMidi(data);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.HasValue, Is.True);
+            Assert.That(parts.FiveFretGuitar.Difficulties, Is.EqualTo(DifficultyMask.None));
+        }
+    }
+
+    [Test]
+    public void ParseMidi_ReadsOnlyTheFirstHarmonyTrackOfEachPart()
+    {
+        var twoHarm1 = WriteMidi(MakeSyncTrack(),
+            new TrackChunk(new SequenceTrackNameEvent(MidIOHelper.HARMONY_1_TRACK)),
+            MakeVocalTrack(MidIOHelper.HARMONY_1_TRACK));
+        // A HARM1 track is still read after a PART HARM1 track without notes
+        var partHarm1ThenHarm1 = WriteMidi(MakeSyncTrack(),
+            new TrackChunk(new SequenceTrackNameEvent(MidIOHelper.HARMONY_1_TRACK_2)),
+            MakeVocalTrack(MidIOHelper.HARMONY_1_TRACK));
+
+        var (twoHarm1Result, twoHarm1Parts) = ParseMidi(twoHarm1);
+        var (partHarm1Result, partHarm1Parts) = ParseMidi(partHarm1ThenHarm1);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(twoHarm1Result.HasValue, Is.True);
+            Assert.That(twoHarm1Parts.HarmonyVocals[0], Is.False);
+            Assert.That(partHarm1Result.HasValue, Is.True);
+            Assert.That(partHarm1Parts.HarmonyVocals[0], Is.True);
+        }
+    }
+
+    [Test]
+    public void ParseMidi_ReadsTrackNamesInAnyLetterCase()
+    {
+        var data = WriteMidi(MakeSyncTrack(),
+            MakeNoteTrack("part guitar", MidIOHelper.GUITAR_DIFF_START_LOOKUP[MoonDifficulty.Expert]),
+            MakeNoteTrack("Part Guitar GHL", MidIOHelper.GHL_GUITAR_DIFF_START_LOOKUP[MoonDifficulty.Expert]),
+            MakeVocalTrack("harm1"));
+
+        var (result, parts) = ParseMidi(data);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.HasValue, Is.True);
+            Assert.That(parts.FiveFretGuitar.Difficulties, Is.EqualTo(DifficultyMask.Expert));
+            Assert.That(parts.SixFretGuitar.Difficulties, Is.EqualTo(DifficultyMask.Expert));
+            Assert.That(parts.HarmonyVocals[0], Is.True);
+        }
+    }
+
     [TestCase("interior", 0b100, false, false)]
     [TestCase("interior", 0b100, false, true)]
     // The production loader copies scoring windows as it reads each harmony track.
@@ -372,6 +429,20 @@ public class SongEntryScanningTests
             {
                 DeltaTime = 90,
             });
+    }
+
+    private static TrackChunk MakeVocalTrack(string trackName)
+    {
+        // A vocal note inside a phrase
+        var phrase = (SevenBitNumber) MidIOHelper.LYRICS_PHRASE_1;
+        var pitch = (SevenBitNumber) MidIOHelper.VOCALS_RANGE_START;
+        var velocity = (SevenBitNumber) (byte) MidIOHelper.VELOCITY;
+        return new TrackChunk(
+            new SequenceTrackNameEvent(trackName),
+            new NoteOnEvent(phrase, velocity),
+            new NoteOnEvent(pitch, velocity) { DeltaTime = 10 },
+            new NoteOffEvent(pitch, (SevenBitNumber) 0) { DeltaTime = 80 },
+            new NoteOffEvent(phrase, (SevenBitNumber) 0) { DeltaTime = 10 });
     }
 
     private static TrackChunk MakeSyncTrack()
