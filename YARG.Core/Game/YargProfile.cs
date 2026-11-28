@@ -18,7 +18,7 @@ namespace YARG.Core.Game
         /// The current version for profile serialization.
         /// Increment this when adding new fields to the profile that may affect deserialization.
         /// </summary>
-        private const int PROFILE_VERSION = 10;
+        private const int PROFILE_VERSION = 11;
 
         public int Version;
 
@@ -36,6 +36,12 @@ namespace YARG.Core.Game
         public float HighwayLength;
 
         public bool LeftyFlip;
+
+        /// <summary>
+        /// Whether this profile's menu inputs can drive the main menus. When false, the player
+        /// can still use their own overshell, but their input never reaches the other menus.
+        /// </summary>
+        public bool CanControlMenus;
 
         public bool RangeEnabled;
 
@@ -201,6 +207,7 @@ namespace YARG.Core.Game
             NoteSpeed = 6;
             HighwayLength = 1;
             LeftyFlip = false;
+            CanControlMenus = true;
             RangeEnabled = true;
             FourLaneDrumsHighwayOrderingLength = 4;
             FourLaneDrumsHighwayOrdering = DEFAULT_FOUR_LANE_ORDERING;
@@ -366,6 +373,15 @@ namespace YARG.Core.Game
             {
                 VenueCharacter = stream.ReadString();
                 VenueInstrument = stream.ReadString();
+            }
+
+            if (Version >= 11)
+            {
+                CanControlMenus = stream.ReadBoolean();
+            }
+            else
+            {
+                CanControlMenus = true;
             }
         }
 
@@ -620,6 +636,7 @@ namespace YARG.Core.Game
 
             writer.Write(VenueCharacter ?? string.Empty);
             writer.Write(VenueInstrument ?? string.Empty);
+            writer.Write(CanControlMenus);
         }
 
         private static DrumsHighwayItem[] DEFAULT_FOUR_LANE_ORDERING = new DrumsHighwayItem[] {
