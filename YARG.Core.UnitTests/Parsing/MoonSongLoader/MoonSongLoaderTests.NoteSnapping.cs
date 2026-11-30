@@ -9,11 +9,10 @@ namespace YARG.Core.UnitTests.Parsing
 
     public class MoonSongLoaderTests_NoteSnapping
     {
-        private static List<GuitarNote> LoadExpertGuitar(MoonSong song, long snapThreshold, bool rockBandNoteSnap = false)
+        private static List<GuitarNote> LoadExpertGuitar(MoonSong song, long snapThreshold)
         {
             var settings = ParseSettings.Default;
             settings.NoteSnapThreshold = snapThreshold;
-            settings.RockBandNoteSnap = rockBandNoteSnap;
 
             return new MoonSongLoader(song, settings)
                 .LoadGuitarTrack(Instrument.FiveFretGuitar)
@@ -256,24 +255,6 @@ namespace YARG.Core.UnitTests.Parsing
             {
                 Assert.That(unsnapped, Is.Not.Empty);
                 Assert.That(snapped, Is.EqualTo(unsnapped));
-            }
-        }
-
-        [Test]
-        public void RockBandNoteSnap_SnapsNotesUpToThresholdWithTheChordsLength()
-        {
-            var song = CreateSongWithNotes(
-                (100, MoonNote.GuitarFret.Green, 0),
-                (110, MoonNote.GuitarFret.Red, 192));
-
-            var notes = LoadExpertGuitar(song, 10, rockBandNoteSnap: true);
-            var red = notes[0].ChildNotes.Single();
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(notes, Has.Count.EqualTo(1));
-                Assert.That(red.Tick, Is.EqualTo(100));
-                Assert.That(red.TickLength, Is.EqualTo(0));
             }
         }
     }

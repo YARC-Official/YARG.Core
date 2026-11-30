@@ -299,9 +299,10 @@ namespace YARG.Core.Song
                 entry._settings.SustainCutoffThreshold = resolution.Value / 3 + 1;
             }
 
-            if (modifiers.Extract("chord_snap_threshold", out entry._settings.NoteSnapThreshold) && entry._settings.NoteSnapThreshold < 0)
+            if (!modifiers.Extract("chord_snap_threshold", out entry._settings.NoteSnapThreshold) || entry._settings.NoteSnapThreshold < 0)
             {
-                entry._settings.NoteSnapThreshold = 0;
+                // The chart loader applies the default threshold of the format and instrument
+                entry._settings.NoteSnapThreshold = ParseSettings.SETTING_DEFAULT;
             }
 
             if (entry._chartFormat == ChartFormat.Mid || entry._chartFormat == ChartFormat.Midi)

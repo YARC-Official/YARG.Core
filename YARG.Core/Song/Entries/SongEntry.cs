@@ -15,7 +15,7 @@ namespace YARG.Core.Song
         {
             HopoThreshold = -1,
             SustainCutoffThreshold = -1,
-            NoteSnapThreshold = 0,
+            NoteSnapThreshold = -1,
             OverdiveMidiNote = 116,
             TuningOffsetCents = 0
         };
