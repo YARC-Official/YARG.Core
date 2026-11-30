@@ -345,7 +345,6 @@ namespace YARG.Core.Engine
                 InvokeHappinessNearFail();
             }
 
-            // Weight each note by chord size on drums/keys; guitar counts a chord as 1 note.
             private void ApplyNoteHappiness(TNoteType note, bool isHit)
             {
                 float delta;
@@ -362,6 +361,7 @@ namespace YARG.Core.Engine
                     delta = -HAPPINESS_PER_NOTE_MISS * RockMeterPreset.MissDamageMultiplier;
                 }
 
+                // Weight each note by chord size on drums/keys; guitar counts a chord as 1 note.
                 delta /= Engine.GetNumberOfNotes(note.ParentOrSelf);
                 AddHappiness(delta);
             }
