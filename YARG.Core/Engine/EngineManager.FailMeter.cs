@@ -346,28 +346,29 @@ namespace YARG.Core.Engine
             }
 
             // Weight each note by chord size on drums/keys; guitar counts a chord as 1 note.
-            private void AddWeightedNoteHappiness(float baseDelta, TNoteType note)
+            private void ApplyNoteHappiness(TNoteType note, bool isHit)
             {
-                float weightedDelta = baseDelta / Engine.GetNumberOfNotes(note.ParentOrSelf);
-                AddHappiness(weightedDelta);
-            }
-
-            private void OnNoteHit(int index, TNoteType note)
-            {
-                float delta = HAPPINESS_PER_NOTE_HIT * RockMeterPreset.HitRecoveryMultiplier;
-                if (EngineManager.IsAnyStarpowerActive)
+                float delta;
+                if (isHit)
                 {
-                    delta *= RockMeterPreset.StarPowerEffectMultiplier;
+                    delta = HAPPINESS_PER_NOTE_HIT * RockMeterPreset.HitRecoveryMultiplier;
+                    if (EngineManager.IsAnyStarpowerActive)
+                    {
+                        delta *= RockMeterPreset.StarPowerEffectMultiplier;
+                    }
+                }
+                else
+                {
+                    delta = -HAPPINESS_PER_NOTE_MISS * RockMeterPreset.MissDamageMultiplier;
                 }
 
-                AddWeightedNoteHappiness(delta, note);
+                delta /= Engine.GetNumberOfNotes(note.ParentOrSelf);
+                AddHappiness(delta);
             }
 
-            private void OnNoteMissed(int index, TNoteType note)
-            {
-                float delta = -HAPPINESS_PER_NOTE_MISS * RockMeterPreset.MissDamageMultiplier;
-                AddWeightedNoteHappiness(delta, note);
-            }
+            private void OnNoteHit(int index, TNoteType note) => ApplyNoteHappiness(note, isHit: true);
+
+            private void OnNoteMissed(int index, TNoteType note) => ApplyNoteHappiness(note, isHit: false);
 
             private void OnOverstrum()
             {
