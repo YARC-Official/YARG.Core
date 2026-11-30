@@ -230,6 +230,9 @@ public class IniEntryTests
 
     [TestCase("")]
     [TestCase("chord_snap_threshold = -1")]
+    // A blank value reads as not set, as in Clone Hero and scan-chart, not as an explicit 0
+    [TestCase("chord_snap_threshold =")]
+    [TestCase("chord_snap_threshold =    ")]
     public void LoadChart_MidSnapsNotesLessThan11TicksAfterAChordByDefault(string iniLine)
     {
         string root = CreateTempDirectory();
