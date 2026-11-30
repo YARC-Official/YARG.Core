@@ -42,7 +42,7 @@ namespace YARG.Core.Chart
             SustainCutoffThreshold = SETTING_DEFAULT,
             ChordHopoCancellation = false,
             StarPowerNote = SETTING_DEFAULT,
-            NoteSnapThreshold = 0,
+            NoteSnapThreshold = SETTING_DEFAULT,
             TuningOffsetCents = 0,
         };
 
@@ -53,7 +53,7 @@ namespace YARG.Core.Chart
             SustainCutoffThreshold = 0,
             ChordHopoCancellation = false,
             StarPowerNote = SETTING_DEFAULT,
-            NoteSnapThreshold = 0,
+            NoteSnapThreshold = SETTING_DEFAULT,
             TuningOffsetCents = 0,
         };
 
@@ -64,7 +64,7 @@ namespace YARG.Core.Chart
             SustainCutoffThreshold = SETTING_DEFAULT,
             ChordHopoCancellation = false,
             StarPowerNote = 116,
-            NoteSnapThreshold = 0,
+            NoteSnapThreshold = SETTING_DEFAULT,
             TuningOffsetCents = 0,
         };
 
@@ -109,16 +109,20 @@ namespace YARG.Core.Chart
         /// <remarks>
         /// Uses the <c>chord_snap_threshold</c> tag from song.ini files: a note less than this many ticks after
         /// the start of a chord joins it, takes its note type, and keeps its own length.<br/>
-        /// Defaults to 10 in CON files, and 0 (no snapping) in other charts.
+        /// Defaults to 11 in .mid charts and CON files, except on drums, and 0 (no snapping) otherwise.
         /// </remarks>
         public long NoteSnapThreshold;
 
         /// <summary>
-        /// Snap notes as CON files do instead: a note up to <see cref="NoteSnapThreshold"/> ticks after the
-        /// start of a chord joins it with all of its values, its length included, and tom markers also cover
-        /// notes up to that many ticks before them.
+        /// How many ticks before its start a .mid marker that toggles a note flag, such as a tom marker,
+        /// also covers notes.
         /// </summary>
-        public bool RockBandNoteSnap;
+        /// <remarks>
+        /// Rock Band covers a note whose note-off falls within the marker, which a note that starts just before
+        /// the marker can have.<br/>
+        /// Defaults to 10 in CON files, and 0 in other charts.
+        /// </remarks>
+        public long MarkerLookback;
 
         /// <summary>
         /// The MIDI note to use for Star Power phrases in .mid charts.

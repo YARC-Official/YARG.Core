@@ -1000,11 +1000,9 @@ namespace MoonscraperChartEditor.Song.IO
 
             // Extend the lookup window backward to catch notes whose note-off would have overlapped
             // the marker start before note lengths were zeroed out during parsing.
-            uint noteSnapThreshold = eventProcessParams.settings.RockBandNoteSnap
-                ? (uint)eventProcessParams.settings.NoteSnapThreshold
-                : 0;
-            uint lookbackStart = noteSnapThreshold > 0 && startTick >= noteSnapThreshold
-                ? startTick - noteSnapThreshold
+            uint markerLookback = (uint)eventProcessParams.settings.MarkerLookback;
+            uint lookbackStart = markerLookback > 0 && startTick >= markerLookback
+                ? startTick - markerLookback
                 : startTick;
 
             foreach (var difficulty in EnumExtensions<MoonSong.Difficulty>.Values)
