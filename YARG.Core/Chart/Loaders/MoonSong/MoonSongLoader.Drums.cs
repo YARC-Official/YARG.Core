@@ -232,7 +232,7 @@ namespace YARG.Core.Chart
             tick = moonNote.tick;
             mixSetting = _mixSetting;
             bool sameDifficulty = ReferenceEquals(_snapChordNotes, notes);
-            bool moved = sameDifficulty && !_settings.RockBandNoteSnap && SnapsIntoChord(moonNote.tick, _snapChordTick);
+            bool moved = sameDifficulty && SnapsIntoChord(moonNote.tick, _snapChordTick);
             if (!moved && (!sameDifficulty || moonNote.tick != _snapChordTick))
             {
                 // A new chord

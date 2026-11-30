@@ -228,6 +228,91 @@ public class IniEntryTests
         }
     }
 
+    [TestCase("")]
+    [TestCase("chord_snap_threshold = -1")]
+    public void LoadChart_MidSnapsNotesLessThan11TicksAfterAChordByDefault(string iniLine)
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            var ini = $"{CreateBasicIni()}\n{iniLine}\n";
+            var entry = CreateMidEntry(root, ini, 480, (0, 0, 0), (10, 0, 1), (480, 0, 0), (491, 0, 1));
+
+            var notes = LoadExpertGuitar(entry);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(notes.Select(note => note.Tick), Is.EqualTo(new uint[] { 0, 480, 491 }));
+                Assert.That(notes[0].ChildNotes.Select(note => (note.Tick, note.Fret)),
+                    Is.EqualTo(new[] { (0u, (int) FiveFretGuitarFret.Red) }));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    [Test]
+    public void LoadChart_MidChordSnapThresholdOfZeroTurnsSnappingOff()
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            var ini = $"{CreateBasicIni()}\nchord_snap_threshold = 0\n";
+            var entry = CreateMidEntry(root, ini, 480, (0, 0, 0), (1, 0, 1));
+
+            Assert.That(LoadExpertGuitar(entry).Select(note => note.Tick), Is.EqualTo(new uint[] { 0, 1 }));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    [TestCase("", new uint[] { 0, 5 })]
+    [TestCase("chord_snap_threshold = 11", new uint[] { 0 })]
+    public void LoadChart_MidDrumsSnapOnlyWhenChordSnapThresholdIsSet(string iniLine, uint[] chordTicks)
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            var ini = $"{CreateBasicIni()}\n{iniLine}\n";
+            int kick = MidIOHelper.DRUMS_DIFF_START_LOOKUP[MoonSong.Difficulty.Expert];
+            var entry = CreateIniEntry(root, "testsong", ini, ChartFormat.Mid,
+                path => TestMidi.Write(path, 480, MidIOHelper.DRUMS_TRACK, (0, 0, kick), (5, 0, kick + 1)));
+
+            var chart = entry.LoadChart();
+            Assert.That(chart, Is.Not.Null);
+            Assert.That(chart!.FourLaneDrums.GetDifficulty(Difficulty.Expert).Notes.Select(note => note.Tick),
+                Is.EqualTo(chordTicks));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    [Test]
+    public void LoadChart_ChartSnapsNoNotesByDefault()
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            var entry = CreateChartEntry(root, CreateBasicIni(), 192, "0 = N 0 0", "1 = N 1 0");
+
+            Assert.That(LoadExpertGuitar(entry).Select(note => note.Tick), Is.EqualTo(new uint[] { 0, 1 }));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
     [TestCase("_clean", true, TestName = "Loads clean video when censoring enabled")]
     [TestCase("_explicit", false, TestName = "Loads explicit video when censoring disabled")]
     public void LoadBackground_LoadsSpecificVideo_BasedOnCensorship(string suffix, bool censoringEnabled)

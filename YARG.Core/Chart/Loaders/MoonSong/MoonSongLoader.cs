@@ -27,13 +27,19 @@ namespace YARG.Core.Chart
         private delegate Phrase? ValidatePhraseDelegate(Phrase phrase, List<Phrase> phrases);
         private delegate void FinalPassDelegate<TNote>(InstrumentDifficulty<TNote> chart) where TNote : Note<TNote>;
 
+        // Snaps notes 1 to 10 ticks after a chord into it, as Rock Band does
+        private const long DEFAULT_NOTE_SNAP_THRESHOLD = 11;
+
         private MoonSong _moonSong;
         private ParseSettings _settings;
-        // The most ticks a note can start after a chord and still snap into it
-        private readonly long _maxSnapDistance;
+        // The most ticks a note can start after a chord and still snap into it, on the track being loaded
+        private long _maxSnapDistance;
         // .chart format uses inclusive solo phrase boundaries (the note at phrase end tick is inside the solo);
         // .mid format uses exclusive boundaries. Other formats should set this based on their own spec.
         private bool _inclusiveSoloBoundary;
+        // .mid format snaps notes into chords when the chart sets no threshold, as Rock Band does;
+        // .chart format snaps only when it's set. Other formats should set this based on their own spec.
+        private bool _snapsNotesByDefault;
 
         // Set only by LoadUltraStar. Gates the ChildNotes slide-child walk in FixLyricLengths,
         // which only UltraStar's flattened pitch-slide chains need (see MoonSongLoader.Vocals.cs).
@@ -63,7 +69,6 @@ namespace YARG.Core.Chart
         {
             _moonSong = song;
             _settings = settings;
-            _maxSnapDistance = settings.RockBandNoteSnap ? settings.NoteSnapThreshold : settings.NoteSnapThreshold - 1;
             _codaTime = FindCodaTime();
             _codaTicks = GetCodaTicks();
         }
@@ -81,13 +86,13 @@ namespace YARG.Core.Chart
                 ? ChartReader.ReadFromFile(ref settings, filePath)
                 : MidReader.ReadMidi(ref settings, filePath);
 
-            return new(song, settings) { _inclusiveSoloBoundary = isChart };
+            return new(song, settings) { _inclusiveSoloBoundary = isChart, _snapsNotesByDefault = !isChart };
         }
 
         public static MoonSongLoader LoadMidi(ParseSettings settings, MidiFile midi)
         {
             var song = MidReader.ReadMidi(ref settings, midi);
-            return new(song, settings);
+            return new(song, settings) { _snapsNotesByDefault = true };
         }
 
         public static MoonSongLoader LoadDotChart(ParseSettings settings, ReadOnlySpan<char> chartText)
@@ -167,6 +172,8 @@ namespace YARG.Core.Chart
             _currentMoonMode = YargGameModeToMoonGameMode(_currentMode);
             _currentMoonInstrument = YargInstrumentToMoonInstrument(_currentInstrument);
             _currentMoonDifficulty = YargDifficultyToMoonDifficulty(_currentDifficulty);
+
+            _maxSnapDistance = GetNoteSnapThreshold(_currentMode) - 1;
 
             var moonChart = GetMoonChart(instrument, difficulty);
             var notes = GetNotes(moonChart, difficulty, createNote, processText, skippedNote);
@@ -411,16 +418,7 @@ namespace YARG.Core.Chart
                 else if (SnapsIntoChord(note.Tick, currentParent.Tick))
                 {
                     note.PreviousNote = previousParent;
-                    if (_settings.RockBandNoteSnap)
-                    {
-                        // Chord needs to be snapped, copy values
-                        note.CopyValuesFrom(currentParent);
-                        currentParent.AddChildNote(note);
-                    }
-                    else
-                    {
-                        currentParent.SnapNote(note, GetLengthInTime(currentParent.Time, currentParent.Tick, note.TickLength));
-                    }
+                    currentParent.SnapNote(note, GetLengthInTime(currentParent.Time, currentParent.Tick, note.TickLength));
                     return;
                 }
             }
@@ -440,6 +438,18 @@ namespace YARG.Core.Chart
             }
 
             notes.Add(note);
+        }
+
+        private long GetNoteSnapThreshold(GameMode mode)
+        {
+            if (_settings.NoteSnapThreshold > ParseSettings.SETTING_DEFAULT)
+            {
+                return _settings.NoteSnapThreshold;
+            }
+
+            // Rock Band snaps no drum notes
+            bool isDrums = mode is GameMode.FourLaneDrums or GameMode.FiveLaneDrums or GameMode.EliteDrums;
+            return _snapsNotesByDefault && !isDrums ? DEFAULT_NOTE_SNAP_THRESHOLD : 0;
         }
 
         /// <summary>
