@@ -321,13 +321,13 @@ namespace YARG.Core.Engine
                     // Synchronize the point at which SP can be activated
                     if (lastSpTickAmount < TicksPerHalfSpBar && spTickAmount >= TicksPerHalfSpBar)
                     {
-                        // Predict the crossing from the simulated amount at maxWhammyTick,
-                        // not from the current generation point. The old formula used
-                        // previousTick + (SP-tick deficit), so the predicted crossing moved
+                        // Predict the crossing from the simulated amount and remainder at
+                        // maxWhammyTick, not from the current generation point. The old formula
+                        // used previousTick + (SP-tick deficit), so the predicted crossing moved
                         // with frame boundaries; SP then activated on a different tick and
                         // sustains were rebased at different ticks, changing the score.
                         var timeOfHalfBar = CalculateStarPowerHalfBarTime(
-                            SyncTrack, maxWhammyTick, spTickAmount, TicksPerHalfSpBar);
+                            SyncTrack, maxWhammyTick, spTickAmount, whammyTickRemainder, TicksPerHalfSpBar);
 
                         if (IsTimeBetween(timeOfHalfBar, previousTime, nextTime))
                         {
@@ -1128,8 +1128,6 @@ namespace YARG.Core.Engine
 
         protected uint CalculateStarPowerGain(uint quarterTick, uint lastQuarterTick, ref double tickRemainder)
         {
-
-            // - 2 for leniency
             double gain = (quarterTick - lastQuarterTick) * STAR_POWER_GAIN_FACTOR + tickRemainder;
             double rounded = Math.Round(gain);
             YargLogger.LogTrace($"Calculating whammy gain, quarterTick: {quarterTick}, lastQuarterTick: {lastQuarterTick}, gain: {gain}, rounded: {rounded}, remainderIn: {tickRemainder}");
