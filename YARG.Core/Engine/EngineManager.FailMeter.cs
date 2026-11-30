@@ -344,11 +344,15 @@ namespace YARG.Core.Engine
                 Engine.PlayerHasFailed();
                 InvokeHappinessNearFail();
             }
-            // Every hit or miss changes the meter, even when other notes in the same chord went the other way.
-            // Drums and keys report each note on its own, so a missed kick under a hit snare still drains the meter.
+            // Weight each note by chord size on drums/keys; guitar counts a chord as 1 note.
+            private float GetChordNoteWeight(TNoteType note)
+            {
+                return 1f / Engine.GetNumberOfNotes(note.ParentOrSelf);
+            }
+
             private void OnNoteHit(int index, TNoteType note)
             {
-                float delta = HAPPINESS_PER_NOTE_HIT * RockMeterPreset.HitRecoveryMultiplier;
+                float delta = HAPPINESS_PER_NOTE_HIT * RockMeterPreset.HitRecoveryMultiplier * GetChordNoteWeight(note);
                 if (EngineManager.IsAnyStarpowerActive)
                 {
                     delta *= RockMeterPreset.StarPowerEffectMultiplier;
@@ -359,7 +363,7 @@ namespace YARG.Core.Engine
 
             private void OnNoteMissed(int index, TNoteType note)
             {
-                float delta = -1 * HAPPINESS_PER_NOTE_MISS * RockMeterPreset.MissDamageMultiplier;
+                float delta = -1 * HAPPINESS_PER_NOTE_MISS * RockMeterPreset.MissDamageMultiplier * GetChordNoteWeight(note);
                 AddHappiness(delta);
             }
 
