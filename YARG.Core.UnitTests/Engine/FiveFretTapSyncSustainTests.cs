@@ -174,6 +174,37 @@ public class FiveFretTapSyncSustainTests
             "CommittedScore should match the two notes (100) plus the committed sustain points");
     }
 
+    [TestCase(GuitarNoteType.Tap, 4.5, 272)]
+    [TestCase(GuitarNoteType.Strum, 5.875, 350)]
+    public void SustainCut_DoesNotCountPendingPointsTwiceForStars(
+        GuitarNoteType cuttingType, double cuttingTime, int expectedScore)
+    {
+        var notes = new List<GuitarNote>
+        {
+            Note(FiveFretGuitarFret.Green, GuitarNoteType.Strum, 1.0, 4800,
+                GuitarNoteFlags.ExtendedSustain),
+            Note(FiveFretGuitarFret.Green, cuttingType, cuttingTime),
+        };
+        var inputs = HoldGreen.ToList();
+        if (cuttingType == GuitarNoteType.Strum)
+        {
+            inputs.Add((cuttingTime, GuitarAction.StrumUp, true));
+        }
+
+        var engine = Run(notes, inputs);
+
+        Assert.That(engine.Hits, Is.EqualTo(2));
+        Assert.That(engine.Score, Is.EqualTo(expectedScore));
+        Assert.That(engine.EngineStats.PendingScore, Is.Zero);
+        var thresholds = engine.StarScoreThresholds!;
+        Assert.That(thresholds[5], Is.EqualTo(381));
+        Assert.That(engine.CurrentStarIndex, Is.EqualTo(5),
+            "committing a sustain must not award gold stars using its stale pending points");
+        float expectedStars = 5f + (expectedScore - thresholds[4]) /
+            (float) (thresholds[5] - thresholds[4]);
+        Assert.That(engine.EngineStats.Stars, Is.EqualTo(expectedStars).Within(0.00001f));
+    }
+
     [Test]
     public void SustainNotCut_PaysItsPointsNormally_Control()
     {

@@ -1026,8 +1026,7 @@ namespace YARG.Core.Engine
 
             AddScore(points);
             ulong timeAsUlong = UnsafeExtensions.DoubleToUInt64Bits(CurrentTime);
-            ulong baseScoreAsUlong = UnsafeExtensions.DoubleToUInt64Bits(sustain.BaseScore);
-            YargLogger.LogFormatTrace("Added {0} points for end of sustain at {1} (0x{2}). Base Score/Tick: {3} (0x{4}), {5}", points, CurrentTime, timeAsUlong.ToString("X"), sustain.BaseScore, baseScoreAsUlong.ToString("X"), sustain.BaseTick);
+            YargLogger.LogFormatTrace("Added {0} points for end of sustain at {1} (0x{2}). Base Tick: {3}", points, CurrentTime, timeAsUlong.ToString("X"), sustain.BaseTick);
 
             // SustainPoints must include the multiplier, but NOT the star power multiplier
             int sustainPoints = points * EngineStats.ScoreMultiplier;
@@ -1035,7 +1034,6 @@ namespace YARG.Core.Engine
             {
                 sustainPoints /= 2;
             }
-
             EngineStats.SustainScore += sustainPoints;
         }
 

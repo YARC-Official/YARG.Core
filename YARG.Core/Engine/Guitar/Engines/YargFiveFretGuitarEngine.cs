@@ -512,6 +512,10 @@ namespace YARG.Core.Engine.Guitar.Engines
 
             StrumLeniencyTimer.Disable(CurrentTime, early: true);
 
+            // Do this to prevent star updates from double-counting these sustain points
+            // Sustains will be unconditionally updated immediately after this anyway, which will replace this value
+            EngineStats.PendingScore = 0;
+
             for (int i = 0; i < ActiveSustains.Count; i++)
             {
                 ref var sustain = ref ActiveSustains[i];
