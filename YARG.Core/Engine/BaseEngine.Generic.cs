@@ -321,8 +321,13 @@ namespace YARG.Core.Engine
                     // Synchronize the point at which SP can be activated
                     if (lastSpTickAmount < TicksPerHalfSpBar && spTickAmount >= TicksPerHalfSpBar)
                     {
-                        var ticksToHalfBar = TicksPerHalfSpBar - BaseStats.StarPowerTickAmount;
-                        var timeOfHalfBar = SyncTrack.TickToTime(previousTick + ticksToHalfBar);
+                        // Predict the crossing from the simulated amount and remainder at
+                        // maxWhammyTick, not from the current generation point. The old formula
+                        // used previousTick + (SP-tick deficit), so the predicted crossing moved
+                        // with frame boundaries; SP then activated on a different tick and
+                        // sustains were rebased at different ticks, changing the score.
+                        var timeOfHalfBar = CalculateStarPowerHalfBarTime(
+                            SyncTrack, maxWhammyTick, spTickAmount, whammyTickRemainder, TicksPerHalfSpBar);
 
                         if (IsTimeBetween(timeOfHalfBar, previousTime, nextTime))
                         {
@@ -906,13 +911,10 @@ namespace YARG.Core.Engine
         {
             EngineStats.PendingScore = 0;
 
-            bool isStarPowerSustainActiveRightNow = false;
             for (int i = 0; i < ActiveSustains.Count; i++)
             {
                 ref var sustain = ref ActiveSustains[i];
                 var note = sustain.Note;
-
-                isStarPowerSustainActiveRightNow |= note.IsStarPower;
 
                 // If we're close enough to the end of the sustain, finish it
                 // Provides leniency for sustains with no gap (and just in general)
@@ -926,7 +928,7 @@ namespace YARG.Core.Engine
 
                 if (!CanSustainHold(in sustain))
                 {
-                    // Currently beind held by sustain drop leniency
+                    // Currently being held by sustain drop leniency
                     if (sustain.IsLeniencyHeld)
                     {
                         if (CurrentTime >= sustain.LeniencyDropTime + EngineParameters.SustainDropLeniency * EngineParameters.SongSpeed)
@@ -971,7 +973,7 @@ namespace YARG.Core.Engine
 
                         // It's ok to use multiplier here because PendingScore is only temporary to show the correct
                         // score on the UI.
-                        EngineStats.PendingScore += sustainPoints * EngineStats.ScoreMultiplier;
+                        EngineStats.PendingScore += sustainPoints * (EngineStats.ScoreMultiplier + EngineStats.BandBonusMultiplier);
                     }
                 }
 
@@ -1138,11 +1140,7 @@ namespace YARG.Core.Engine
 
         protected uint CalculateStarPowerGain(uint quarterTick, uint lastQuarterTick, ref double tickRemainder)
         {
-
-            const int MAX_BEATS = STAR_POWER_MAX_MEASURES * 4;
-            const double GAIN_FACTOR = MAX_BEATS / (double) (MAX_BEATS - 2); // - 2 for leniency
-
-            double gain = (quarterTick - lastQuarterTick) * GAIN_FACTOR + tickRemainder;
+            double gain = (quarterTick - lastQuarterTick) * STAR_POWER_GAIN_FACTOR + tickRemainder;
             double rounded = Math.Round(gain);
             YargLogger.LogTrace($"Calculating whammy gain, quarterTick: {quarterTick}, lastQuarterTick: {lastQuarterTick}, gain: {gain}, rounded: {rounded}, remainderIn: {tickRemainder}");
             tickRemainder = gain - rounded;
@@ -1328,7 +1326,7 @@ namespace YARG.Core.Engine
 
         protected override void RebaseSustains(uint baseTick)
         {
-            EngineStats.PendingScore = 0;
+            int totalSustainScore = 0;
             for (int i = 0; i < ActiveSustains.Count; i++)
             {
                 ref var sustain = ref ActiveSustains[i];
@@ -1342,11 +1340,19 @@ namespace YARG.Core.Engine
                     continue;
                 }
 
+                if (baseTick == sustain.BaseTick)
+                {
+                    continue;
+                }
+
                 double sustainScore = CalculateSustainPoints(ref sustain, baseTick);
+                totalSustainScore += (int) Math.Ceiling(sustainScore);
 
                 sustain.BaseTick = Math.Clamp(baseTick, sustain.Note.Tick, sustain.Note.TickEnd);
-                sustain.BaseScore = sustainScore;
-                EngineStats.PendingScore += (int) sustainScore;
+            }
+            if (totalSustainScore > 0)
+            {
+                AddScore(totalSustainScore);
             }
         }
 
@@ -1440,7 +1446,7 @@ namespace YARG.Core.Engine
             // Sustain points are awarded at a constant rate regardless of tempo
             // double deltaScore = CalculateBeatProgress(scoreTick, sustain.BaseTick, POINTS_PER_BEAT);
             double deltaScore = (scoreTick - sustain.BaseTick) / TicksPerSustainPoint;
-            return sustain.BaseScore + deltaScore;
+            return deltaScore;
         }
 
         protected void AdvanceToNextNote(TNoteType note)
