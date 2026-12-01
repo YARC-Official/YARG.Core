@@ -41,7 +41,7 @@ namespace YARG.Core.Song
             ReleaseDate = null,
             Playlist = string.Empty,
             IsMaster = true,
-            VideoLoop = false,
+            VideoLoop = null,
             AlbumTrack = int.MaxValue,
             PlaylistTrack = int.MaxValue,
             YargGuid = string.Empty,
@@ -121,7 +121,10 @@ namespace YARG.Core.Song
         public (long Start, long End) Video;
 
         public bool IsMaster;
-        public bool VideoLoop;
+        /// <summary>
+        /// Whether the background video should loop, or null if the song doesn't say.
+        /// </summary>
+        public bool? VideoLoop;
 
         public int AlbumTrack;
         public int PlaylistTrack;
