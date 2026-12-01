@@ -95,10 +95,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             _singleMicHittingParts = 0u;
             _singleMicHittingPitchedParts = 0u;
 
-            // Build countdowns from all parts for free vocals; exclude percussion so
-            // percussion-only stretches show the countdown wheel instead of being
-            // hidden as a continuous note stream.
-            GetWaitCountdowns(PartyVocalsCountdownNotes.ExcludingPercussion(allParts.ToList()));
+            WaitCountdowns = VocalsCountdownNotes.BuildFromParts(allParts, SyncTrack, Codas);
         }
 
         public override void Reset(bool keepCurrentButtons = false)
