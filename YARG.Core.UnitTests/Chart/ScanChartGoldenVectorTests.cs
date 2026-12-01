@@ -40,7 +40,6 @@ public class ScanChartGoldenVectorTests
             ", and ENABLE_CHART_DYNAMICS also covers the notes listed before it on its tick",
         ["source-midi-kick-dynamics-ignored"] = MidDrumType,
         ["source-midi-tom-marker-covering-no-notes"] = "YARG reads a tom marker that covers no note as pro drums",
-        ["source-chart-flam"] = "YARG doesn't read .chart flams (N 109)",
         ["source-midi-disco-d-dnoflip-off"] = MidDrumType,
         ["source-midi-disco-d-dnoflip-without-off"] = MidDrumType,
         ["source-midi-disco-dnoflip-d-off"] = MidDrumType,
@@ -61,8 +60,7 @@ public class ScanChartGoldenVectorTests
         ["song-duration-tempo-change-in-added-beat"] = NoName,
         ["song-duration-latest-note-across-tracks"] = NoName,
         ["song-duration-rounding-and-track-minimum"] = NoName,
-        ["song-flam-chart"] = "YARG doesn't read .chart flams (N 109)",
-        ["song-flam-mid"] = "YARG doesn't read flams (note 109). " + MidDrumType,
+        ["song-flam-mid"] = MidDrumType,
     };
 
     // The scan measures the audio of a song whose song.ini has no song_length, and the vectors have no audio
