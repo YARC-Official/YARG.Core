@@ -1033,7 +1033,44 @@ namespace YARG.Core.Engine
 
         protected override void UpdateStarPower()
         {
-            if (IsStarPowerSustainActive() && StarPowerWhammyTimer.IsActive)
+            bool isGainingStarPower = IsStarPowerSustainActive() && StarPowerWhammyTimer.IsActive;
+            bool canReachFullBar = BaseStats.IsStarPowerActive && isGainingStarPower && CanGainReachFullBar();
+
+            // Near a full bar, the cap has to be applied tick by tick, otherwise the amount it removes
+            // depends on how gain and drain were split into updates (i.e. on the frame rate)
+            if (canReachFullBar)
+            {
+                UpdateActiveStarPowerPerTick();
+            }
+            else
+            {
+                UpdateStarPowerAmount(isGainingStarPower);
+            }
+
+            if (BaseStats is { IsStarPowerActive: true, StarPowerTickAmount: 0 })
+            {
+                ReleaseStarPower();
+            }
+
+            if (IsStarPowerInputActive && CanStarPowerActivate)
+            {
+                ActivateStarPower();
+            }
+
+            if (StarPowerWhammyTimer.IsActive && StarPowerWhammyTimer.IsExpired(CurrentTime))
+            {
+                StarPowerWhammyTimer.Disable(CurrentTime);
+                YargLogger.LogFormatTrace("Disabling whammy timer at {0}", CurrentTime);
+            }
+        }
+
+        /// <summary>
+        /// Applies this update's whammy gain, drain and full-bar cap in one step. Only used when the
+        /// bar can't reach full during the update, where one step gives the same result as many.
+        /// </summary>
+        private void UpdateStarPowerAmount(bool isGainingStarPower)
+        {
+            if (isGainingStarPower)
             {
                 var whammyTicks = CalculateStarPowerGain(CurrentTick, Math.Max(LastTick, FirstWhammyTick), ref WhammyTicksRemainder);
 
@@ -1090,22 +1127,78 @@ namespace YARG.Core.Engine
                     YargLogger.LogFormatTrace("Clamped SP. New end tick and time: {0}, {1}", StarPowerTickEndPosition, StarPowerEndTime);
                 }
             }
+        }
 
-            if (BaseStats is { IsStarPowerActive: true, StarPowerTickAmount: 0 })
+        /// <summary>
+        /// Whether this update's whammy gain could push an active Star Power bar past full.
+        /// </summary>
+        private bool CanGainReachFullBar()
+        {
+            uint firstGainTick = Math.Max(LastTick, FirstWhammyTick);
+            if (CurrentTick <= firstGainTick)
             {
-                ReleaseStarPower();
+                return false;
             }
 
-            if (IsStarPowerInputActive && CanStarPowerActivate)
+            // Preview only, so work on a copy of the remainder
+            double remainder = WhammyTicksRemainder;
+            uint gain = CalculateStarPowerGain(CurrentTick, firstGainTick, ref remainder);
+            return BaseStats.StarPowerTickAmount + gain > TicksPerFullSpBar;
+        }
+
+        /// <summary>
+        /// Applies whammy gain, drain and the full-bar cap one quarter tick at a time while Star Power
+        /// is active. Each step lands on the same chart tick no matter how this span was split into
+        /// updates, so the amount the cap removes (and when Star Power ends) is frame-rate independent.
+        /// </summary>
+        private void UpdateActiveStarPowerPerTick()
+        {
+            uint firstGainTick = Math.Max(LastTick, FirstWhammyTick);
+            uint previousSpTick = StarPowerTickPosition;
+            uint totalGain = 0;
+            uint totalDrain = 0;
+
+            for (uint tick = LastTick + 1; tick <= CurrentTick; tick++)
             {
-                ActivateStarPower();
+                if (tick > firstGainTick)
+                {
+                    uint gain = CalculateStarPowerGain(tick, tick - 1, ref WhammyTicksRemainder);
+                    BaseStats.StarPowerTickAmount += gain;
+                    totalGain += gain;
+                }
+
+                uint spTick = SyncTrack.QuarterTickToMeasureTick(tick);
+                uint drain = CalculateStarPowerDrain(spTick, previousSpTick);
+                previousSpTick = spTick;
+                totalDrain += drain;
+
+                if (BaseStats.StarPowerTickAmount <= drain)
+                {
+                    BaseStats.StarPowerTickAmount = 0;
+                    break;
+                }
+
+                BaseStats.StarPowerTickAmount -= drain;
+
+                if (BaseStats.StarPowerTickAmount > TicksPerFullSpBar)
+                {
+                    BaseStats.StarPowerTickAmount = TicksPerFullSpBar;
+                }
             }
 
-            if (StarPowerWhammyTimer.IsActive && StarPowerWhammyTimer.IsExpired(CurrentTime))
-            {
-                StarPowerWhammyTimer.Disable(CurrentTime);
-                YargLogger.LogFormatTrace("Disabling whammy timer at {0}", CurrentTime);
-            }
+            BaseStats.TotalStarPowerTicks += totalGain;
+            BaseStats.StarPowerWhammyTicks += totalGain;
+            BaseStats.TotalStarPowerBarsFilled = (double) BaseStats.TotalStarPowerTicks / TicksPerFullSpBar;
+
+            PreviousStarPowerTickPosition = StarPowerTickPosition;
+            StarPowerTickPosition = SyncTrack.QuarterTickToMeasureTick(CurrentTick);
+
+            double spTimeDelta = CurrentTime - StarPowerActivationTime;
+            BaseStats.TimeInStarPower = spTimeDelta + BaseTimeInStarPower;
+
+            UpdateStarPowerEnds();
+            YargLogger.LogFormatTrace("Stepped SP per tick near a full bar: gained {0}, drained {1}. SP right now: {2}, Current SP Tick: {3}, Last: {4}",
+                totalGain, totalDrain, BaseStats.StarPowerTickAmount, StarPowerTickPosition, PreviousStarPowerTickPosition);
         }
 
         protected bool IsStarPowerSustainActive()
