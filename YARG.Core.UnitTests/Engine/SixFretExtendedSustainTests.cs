@@ -7,14 +7,15 @@ using YARG.Core.Engine.Guitar.Engines;
 using YARG.Core.Game;
 using YARG.Core.Input;
 using YARG.Core.UnitTests.Parsing;
+using static YARG.Core.UnitTests.Engine.SixFretTestHelpers;
 
 namespace YARG.Core.UnitTests.Engine;
 
 /// <summary>
-/// Reproductions for the "Extended sustains on 6-Fret" Discord report: playing a note to the left of a
-/// held extended sustain (right-to-left), including when the held sustain is a barre. Each test drives
-/// a human (non-bot) engine with timed fret and strum inputs and checks that every note is hit and no
-/// sustain is dropped early.
+/// Regression coverage for the scenarios in the "Extended sustains on 6-Fret" Discord report: playing a
+/// note to the left of a held extended sustain (right-to-left), including when the held sustain is a barre.
+/// Each test drives a human (non-bot) engine with timed fret and strum inputs and checks that every note is
+/// hit and no sustain is dropped early. The reported problem does not reproduce in these cases.
 /// </summary>
 public class SixFretExtendedSustainTests : EngineTester
 {
@@ -22,6 +23,7 @@ public class SixFretExtendedSustainTests : EngineTester
     private const double TICKS_PER_SECOND = 960.0; // 480 ticks per beat at 120 BPM
     private const double FRAME_STEP = 1.0 / 240.0;
     private const double SONG_END = 2.5;
+    private const double END_TIME_TOLERANCE = 1e-6;
 
     private static readonly object[] PRESETS =
     {
@@ -228,6 +230,24 @@ public class SixFretExtendedSustainTests : EngineTester
         Assert.That(result.MissCount, Is.EqualTo(1));
     }
 
+    [TestCase(0.9, TestName = "Harness_ReportsDrop_WhenBarreIsReleasedEarly")]
+    [TestCase(1.42, TestName = "Harness_ReportsDrop_WhenBarreIsReleasedAfterBurstPoint")]
+    public void Harness_ReportsDrop_WhenBarreIsReleasedBeforeItsEnd(double releaseTime)
+    {
+        // The barre ends at 1.5s; its burst point (where scoring is already complete) starts at 1.375s
+        var chart = LoadExpertGhl(
+            "0 = N 4 576",
+            "0 = N 1 576");
+
+        var inputs = new InputScript()
+            .Press(0.0, GuitarAction.Black2Fret, GuitarAction.White2Fret).Strum(0.0)
+            .Release(releaseTime, GuitarAction.Black2Fret, GuitarAction.White2Fret);
+
+        var result = Play("Default", inputs, chart);
+
+        Assert.That(result.DropCount, Is.EqualTo(1));
+    }
+
     [TestCaseSource(nameof(PRESETS))]
     public void Parsed_MiddleBarre_ExtendedSustain_StrumLeftSustain(string preset)
     {
@@ -323,9 +343,16 @@ public class SixFretExtendedSustainTests : EngineTester
         result.AssertAllHitNoDrops(2);
     }
 
-    [TestCaseSource(nameof(TIMING_OFFSETS))]
-    public void Parsed_RightToLeft_ExtendedSustain_TapLowerNote_OffBeat(string preset, double fretOffset,
-        double unusedStrumOffset)
+    private static readonly object[] FRET_OFFSETS =
+    {
+        new object[] { "Default", -0.04 },
+        new object[] { "Default", 0.0 },
+        new object[] { "Default", 0.04 },
+        new object[] { "Casual", -0.04 },
+    };
+
+    [TestCaseSource(nameof(FRET_OFFSETS))]
+    public void Parsed_RightToLeft_ExtendedSustain_TapLowerNote_OffBeat(string preset, double fretOffset)
     {
         var chart = LoadExpertGhl(
             "0 = N 2 576",
@@ -349,17 +376,6 @@ public class SixFretExtendedSustainTests : EngineTester
     #endregion
 
     #region Test helpers
-
-    private static int Mask(params GuitarAction[] frets)
-    {
-        int mask = 0;
-        foreach (var fret in frets)
-        {
-            mask |= 1 << (int) fret;
-        }
-
-        return mask;
-    }
 
     private static SongChart LoadExpertGhl(params string[] noteLines)
     {
@@ -395,18 +411,7 @@ public class SixFretExtendedSustainTests : EngineTester
 
     private static PlayResult Play(string presetName, InputScript inputs, params GuitarNote[] notes)
     {
-        for (int i = 0; i < notes.Length; i++)
-        {
-            if (i > 0)
-            {
-                notes[i].PreviousNote = notes[i - 1];
-            }
-
-            if (i < notes.Length - 1)
-            {
-                notes[i].NextNote = notes[i + 1];
-            }
-        }
+        LinkNotes(notes);
 
         var difficulty = new InstrumentDifficulty<GuitarNote>(Instrument.SixFretGuitar, Difficulty.Expert,
             new(notes), new(), new());
@@ -426,8 +431,7 @@ public class SixFretExtendedSustainTests : EngineTester
     private static PlayResult Play(string presetName, InputScript inputs, InstrumentDifficulty<GuitarNote> difficulty,
         SyncTrack syncTrack)
     {
-
-        var preset = presetName == "Casual" ? EnginePreset.Casual : EnginePreset.Default;
+        var preset = GetPreset(presetName);
         var engineParams = preset.SixFretGuitar.Create(StarMultiplierThresholds, SoloBonusStarMultiplierThresholds, false);
 
         var engine = new YargSixFretGuitarEngine(difficulty, syncTrack, engineParams, false);
@@ -436,6 +440,16 @@ public class SixFretExtendedSustainTests : EngineTester
         inputs.Run(engine, SONG_END, FRAME_STEP);
 
         return result;
+    }
+
+    private static EnginePreset GetPreset(string presetName)
+    {
+        return presetName switch
+        {
+            "Default" => EnginePreset.Default,
+            "Casual"  => EnginePreset.Casual,
+            _         => throw new ArgumentException($"Unknown engine preset '{presetName}'", nameof(presetName)),
+        };
     }
 
     /// <summary>
@@ -477,8 +491,10 @@ public class SixFretExtendedSustainTests : EngineTester
             var ordered = _inputs.OrderBy(input => input.Time).ToList();
             int nextInput = 0;
 
-            for (double frameTime = 0; frameTime <= endTime; frameTime += frameStep)
+            int frameCount = (int) (endTime / frameStep);
+            for (int frame = 0; frame <= frameCount; frame++)
             {
+                double frameTime = frame * frameStep;
                 while (nextInput < ordered.Count && ordered[nextInput].Time <= frameTime)
                 {
                     var input = ordered[nextInput];
@@ -501,17 +517,26 @@ public class SixFretExtendedSustainTests : EngineTester
         private readonly List<string> _misses = new();
         private readonly List<string> _drops = new();
         private int _overstrums;
+        private int _sustainsStarted;
+        private int _sustainsEnded;
 
         public int MissCount => _misses.Count;
+        public int DropCount => _drops.Count;
 
         public PlayResult(YargSixFretGuitarEngine engine)
         {
             _engine = engine;
             engine.OnNoteHit += (_, note) => _hits.Add(Describe(note));
             engine.OnNoteMissed += (_, note) => _misses.Add(Describe(note));
-            engine.OnSustainEnd += (note, time, finished) =>
+            engine.OnSustainStart += _ => _sustainsStarted++;
+            engine.OnSustainEnd += (note, time, _) =>
             {
-                if (!finished)
+                _sustainsEnded++;
+
+                // The finished flag turns true once a sustain reaches its burst point, so a late drop would
+                // still report finished. Ending before the note's end time is what makes it a drop.
+                bool endedEarly = time < note.TimeEnd - END_TIME_TOLERANCE;
+                if (endedEarly)
                 {
                     _drops.Add($"{Describe(note)} dropped at {time:F3}s");
                 }
@@ -523,7 +548,8 @@ public class SixFretExtendedSustainTests : EngineTester
         {
             int ghostInputs = _engine.EngineStats.GhostInputs;
             string summary = $"hits=[{string.Join(", ", _hits)}] misses=[{string.Join(", ", _misses)}] " +
-                $"drops=[{string.Join(", ", _drops)}] overstrums={_overstrums} ghosts={ghostInputs}";
+                $"drops=[{string.Join(", ", _drops)}] overstrums={_overstrums} ghosts={ghostInputs} " +
+                $"sustains started={_sustainsStarted} ended={_sustainsEnded}";
 
             using (Assert.EnterMultipleScope())
             {
@@ -532,6 +558,7 @@ public class SixFretExtendedSustainTests : EngineTester
                 Assert.That(_drops, Is.Empty, summary);
                 Assert.That(_overstrums, Is.Zero, summary);
                 Assert.That(ghostInputs, Is.Zero, summary);
+                Assert.That(_sustainsEnded, Is.EqualTo(_sustainsStarted), summary);
             }
         }
 
