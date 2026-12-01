@@ -176,8 +176,7 @@ namespace YARG.Core.Engine.Vocals.Engines
                 }
             }
             (BaseScore, BaseNoteScore) = CalculateVocalChartScores(i => _masterPhraseVocalTicks[i] > 0u);
-            StarScoreThresholds = PopulateStarScoreThresholds(engineParameters.StarMultiplierThresholds,
-                engineParameters.SoloBonusStarMultiplierThresholds, BaseScore, EngineStats.MaxSoloBonusPoints);
+            PopulateStarScoreThresholds();
             _canonicalMeters = new double[partCount];
             _phraseTicksTotalPerPart = new uint[partCount];
             _micPartHits = new double[micCount, partCount];
