@@ -1024,9 +1024,14 @@ namespace YARG.Core.Engine
             double finalScore = CalculateSustainPoints(ref sustain, tick);
             var points = (int) Math.Ceiling(finalScore);
 
-            AddScore(points);
+            AddSustainScore(points);
             ulong timeAsUlong = UnsafeExtensions.DoubleToUInt64Bits(CurrentTime);
             YargLogger.LogFormatTrace("Added {0} points for end of sustain at {1} (0x{2}). Base Tick: {3}", points, CurrentTime, timeAsUlong.ToString("X"), sustain.BaseTick);
+        }
+
+        private void AddSustainScore(int points)
+        {
+            AddScore(points);
 
             // SustainPoints must include the multiplier, but NOT the star power multiplier
             int sustainPoints = points * EngineStats.ScoreMultiplier;
@@ -1350,7 +1355,7 @@ namespace YARG.Core.Engine
             }
             if (totalSustainScore > 0)
             {
-                AddScore(totalSustainScore);
+                AddSustainScore(totalSustainScore);
             }
         }
 

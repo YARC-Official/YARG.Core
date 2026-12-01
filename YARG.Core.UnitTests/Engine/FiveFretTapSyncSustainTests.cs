@@ -223,10 +223,11 @@ public class FiveFretTapSyncSustainTests
             "control: the sustain should reach its natural end at 2.5 s, nothing cut it");
         Assert.That(engine.SustainEnds[0].scored, Is.True);
 
-        // 1440 ticks / 19.2 ticks per point at multiplier 1.
-        Assert.That(engine.SustainScore, Is.EqualTo(75),
-            "control: an uncut sustain pays its full 75 points at burst");
-        Assert.That(engine.Score, Is.EqualTo(125));
+        // 1440 ticks / 19.2 ticks per point is 75 base points. Missing the red note
+        // rebases the sustain, and rounding each committed segment up adds one point.
+        Assert.That(engine.SustainScore, Is.EqualTo(76),
+            "control: sustain statistics must include both the rebase and burst commits");
+        Assert.That(engine.Score, Is.EqualTo(126));
     }
 
     [Test]
@@ -404,6 +405,44 @@ public class FiveFretTapSyncSustainTests
         Assert.That(engine.SustainScore, Is.InRange(90, 100));
         Assert.That(engine.Score, Is.EqualTo(950 + 2 * engine.SustainScore));
         Assert.That(engine.StarPowerScore, Is.EqualTo(200 + engine.SustainScore));
+    }
+
+    [Test]
+    public void SustainRebasedOnStarPowerActivation_RecordsAllSustainPointsWithoutStarPowerMultiplier()
+    {
+        var notes = new List<GuitarNote>();
+        var inputs = new List<(double, GuitarAction, bool)>
+        {
+            (0.45, GuitarAction.GreenFret, true),
+        };
+
+        for (int i = 0; i < 9; i++)
+        {
+            double time = 0.5 + i * 0.1;
+            var flags = i switch
+            {
+                0 or 2 => NoteFlags.StarPower | NoteFlags.StarPowerStart,
+                1 or 3 => NoteFlags.StarPower | NoteFlags.StarPowerEnd,
+                _ => NoteFlags.None,
+            };
+            notes.Add(Note(FiveFretGuitarFret.Green, GuitarNoteType.Strum, time, noteFlags: flags));
+            inputs.Add((time, i % 2 == 0 ? GuitarAction.StrumDown : GuitarAction.StrumUp, true));
+        }
+
+        notes.Add(Note(FiveFretGuitarFret.Green, GuitarNoteType.Strum, 2.0, 1920,
+            GuitarNoteFlags.ExtendedSustain));
+        inputs.Add((2.0, GuitarAction.StrumUp, true));
+        inputs.Add((3.0, GuitarAction.StarPower, true));
+        inputs.Add((3.05, GuitarAction.StarPower, false));
+
+        var engine = Run(notes, inputs, until: 4.2);
+
+        Assert.That(engine.Hits, Is.EqualTo(10));
+        Assert.That(engine.SustainEnds, Has.Count.EqualTo(1));
+        Assert.That(engine.SustainEnds[0].scored, Is.True);
+        Assert.That(engine.SustainScore, Is.EqualTo(200));
+        Assert.That(engine.StarPowerScore, Is.EqualTo(100));
+        Assert.That(engine.Score, Is.EqualTo(550 + 100 + 200));
     }
 
     [Test]
