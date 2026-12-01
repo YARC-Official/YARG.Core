@@ -24,6 +24,7 @@ public class MicDeviceConnectionTests
         public override void SetMonitoringLevel(float volume) { }
         public override void SetReverbLevel(float wet) { }
         public override MicBufferInfo? GetBufferInfo() => null;
+        public override MicId Id => new("test", 0);
         public override SerializedMic Serialize() => new("test", 0);
     }
 }
