@@ -108,7 +108,7 @@ namespace YARG.Core.Song
         public DateTime? ReleaseDate => _metadata.ReleaseDate;
 
         public bool IsMaster => _metadata.IsMaster;
-        public bool VideoLoop => _metadata.VideoLoop;
+        public bool? VideoLoop => _metadata.VideoLoop;
 
         public int AlbumTrack => _metadata.AlbumTrack;
 
@@ -392,7 +392,8 @@ namespace YARG.Core.Song
             stream.Write(_metadata.YargGuid);
 
             stream.Write(_metadata.IsMaster);
-            stream.Write(_metadata.VideoLoop);
+            stream.Write(_metadata.VideoLoop.HasValue);
+            stream.Write(_metadata.VideoLoop.GetValueOrDefault());
 
             stream.Write(_metadata.AlbumTrack, Endianness.Little);
             stream.Write(_metadata.PlaylistTrack, Endianness.Little);
@@ -470,6 +471,7 @@ namespace YARG.Core.Song
             stream.Write(_settings.HopoThreshold, Endianness.Little);
             stream.Write(_settings.SustainCutoffThreshold, Endianness.Little);
             stream.Write(_settings.OverdiveMidiNote, Endianness.Little);
+            stream.Write(_settings.TuningOffsetCents, Endianness.Little);
         }
 
         protected SongEntry() { }
@@ -497,7 +499,9 @@ namespace YARG.Core.Song
             _metadata.YargGuid = stream.ReadString();
 
             _metadata.IsMaster =  stream.ReadBoolean();
-            _metadata.VideoLoop = stream.ReadBoolean();
+            bool hasVideoLoop = stream.ReadBoolean();
+            bool videoLoop = stream.ReadBoolean();
+            _metadata.VideoLoop = hasVideoLoop ? videoLoop : null;
 
             _metadata.AlbumTrack =    stream.Read<int>(Endianness.Little);
             _metadata.PlaylistTrack = stream.Read<int>(Endianness.Little);
@@ -573,6 +577,7 @@ namespace YARG.Core.Song
             _settings.HopoThreshold = stream.Read<long>(Endianness.Little);
             _settings.SustainCutoffThreshold = stream.Read<long>(Endianness.Little);
             _settings.OverdiveMidiNote = stream.Read<int>(Endianness.Little);
+            _settings.TuningOffsetCents = stream.Read<int>(Endianness.Little);
 
             SetSortStrings();
         }
