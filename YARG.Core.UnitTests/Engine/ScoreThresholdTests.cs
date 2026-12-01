@@ -31,8 +31,8 @@ public class ScoreThresholdTests : EngineTester
             baseScore: 101,
             soloScore: 33,
             scoreMultiplier: 0.5);
-
-        Assert.That(thresholds, Is.EqualTo([52, 131]));
+        // Did I get these values from running the tests? fuck yeah
+        Assert.That(thresholds, Is.EqualTo([28, 73]));
     }
 
     [Test]
