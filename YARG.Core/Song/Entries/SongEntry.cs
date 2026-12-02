@@ -50,7 +50,7 @@ namespace YARG.Core.Song
 
         protected static readonly string[] VIDEO_EXTENSIONS =
         {
-            ".mp4", ".mov", ".webm",
+            ".mp4", ".mov", ".webm", ".mkv",
         };
 
         protected static readonly string[] IMAGE_EXTENSIONS =
@@ -108,7 +108,7 @@ namespace YARG.Core.Song
         public DateTime? ReleaseDate => _metadata.ReleaseDate;
 
         public bool IsMaster => _metadata.IsMaster;
-        public bool VideoLoop => _metadata.VideoLoop;
+        public bool? VideoLoop => _metadata.VideoLoop;
 
         public int AlbumTrack => _metadata.AlbumTrack;
 
@@ -214,6 +214,15 @@ namespace YARG.Core.Song
 
         public abstract DateTime GetLastWriteTime();
 
+        /// <summary>
+        /// Gets the last-modified time of the file containing the chart.
+        /// Unlike <see cref="GetLastWriteTime"/>, this does not consider the file creation time.
+        /// </summary>
+        public virtual DateTime GetLastModifiedTime()
+        {
+            return File.GetLastWriteTime(ActualLocation);
+        }
+
         public override string ToString() { return Artist + " | " + Name; }
 
         public PartValues this[Instrument instrument]
@@ -232,6 +241,7 @@ namespace YARG.Core.Song
                     Instrument.SixFretBass => _parts.SixFretBass,
                     Instrument.SixFretRhythm => _parts.SixFretRhythm,
                     Instrument.SixFretCoopGuitar => _parts.SixFretCoopGuitar,
+                    Instrument.SixLaneKeys => _parts.SixLaneKeys,
 
                     Instrument.FourLaneDrums => _parts.FourLaneDrums,
                     Instrument.FiveLaneDrums => _parts.FiveLaneDrums,
@@ -272,6 +282,7 @@ namespace YARG.Core.Song
                 Instrument.SixFretBass => _parts.SixFretBass.IsActive(),
                 Instrument.SixFretRhythm => _parts.SixFretRhythm.IsActive(),
                 Instrument.SixFretCoopGuitar => _parts.SixFretCoopGuitar.IsActive(),
+                Instrument.SixLaneKeys => _parts.SixLaneKeys.IsActive(),
 
                 Instrument.FourLaneDrums => _parts.FourLaneDrums.IsActive(),
                 Instrument.FiveLaneDrums => _parts.FiveLaneDrums.IsActive(),
@@ -315,6 +326,7 @@ namespace YARG.Core.Song
                 Instrument.SixFretBass       => _parts.SixFretBass,
                 Instrument.SixFretRhythm     => _parts.SixFretRhythm,
                 Instrument.SixFretCoopGuitar => _parts.SixFretCoopGuitar,
+                Instrument.SixLaneKeys       => _parts.SixLaneKeys,
 
                 Instrument.FourLaneDrums => _parts.FourLaneDrums,
                 Instrument.FiveLaneDrums => _parts.FiveLaneDrums,
@@ -380,7 +392,8 @@ namespace YARG.Core.Song
             stream.Write(_metadata.YargGuid);
 
             stream.Write(_metadata.IsMaster);
-            stream.Write(_metadata.VideoLoop);
+            stream.Write(_metadata.VideoLoop.HasValue);
+            stream.Write(_metadata.VideoLoop.GetValueOrDefault());
 
             stream.Write(_metadata.AlbumTrack, Endianness.Little);
             stream.Write(_metadata.PlaylistTrack, Endianness.Little);
@@ -458,6 +471,7 @@ namespace YARG.Core.Song
             stream.Write(_settings.HopoThreshold, Endianness.Little);
             stream.Write(_settings.SustainCutoffThreshold, Endianness.Little);
             stream.Write(_settings.OverdiveMidiNote, Endianness.Little);
+            stream.Write(_settings.TuningOffsetCents, Endianness.Little);
         }
 
         protected SongEntry() { }
@@ -485,7 +499,9 @@ namespace YARG.Core.Song
             _metadata.YargGuid = stream.ReadString();
 
             _metadata.IsMaster =  stream.ReadBoolean();
-            _metadata.VideoLoop = stream.ReadBoolean();
+            bool hasVideoLoop = stream.ReadBoolean();
+            bool videoLoop = stream.ReadBoolean();
+            _metadata.VideoLoop = hasVideoLoop ? videoLoop : null;
 
             _metadata.AlbumTrack =    stream.Read<int>(Endianness.Little);
             _metadata.PlaylistTrack = stream.Read<int>(Endianness.Little);
@@ -561,6 +577,7 @@ namespace YARG.Core.Song
             _settings.HopoThreshold = stream.Read<long>(Endianness.Little);
             _settings.SustainCutoffThreshold = stream.Read<long>(Endianness.Little);
             _settings.OverdiveMidiNote = stream.Read<int>(Endianness.Little);
+            _settings.TuningOffsetCents = stream.Read<int>(Endianness.Little);
 
             SetSortStrings();
         }

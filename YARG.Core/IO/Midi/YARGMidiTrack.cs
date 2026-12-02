@@ -20,7 +20,8 @@ namespace YARG.Core.IO
             {"PART RHYTHM GHL",      MidiTrackType.Rhythm_6},
             {"PART GUITAR COOP",     MidiTrackType.Coop_5},
             {"PART GUITAR COOP GHL", MidiTrackType.Coop_6},
-            {"PART KEYS",            MidiTrackType.Keys},
+            {"PART KEYS",            MidiTrackType.Keys_5},
+            {"PART KEYS GHL",        MidiTrackType.Keys_6},
             {"PART DRUMS",           MidiTrackType.Drums},
             {"PART ELITE_DRUMS",     MidiTrackType.EliteDrums},
             {"PART VOCALS",          MidiTrackType.Vocals},
@@ -128,6 +129,12 @@ namespace YARG.Core.IO
 
         public bool ParseEvent(ref MidiStats stats)
         {
+            // A track without an end of track event ends with its chunk
+            if (_trackPosition == _length)
+            {
+                return false;
+            }
+
             _tickPosition += ReadVLQ();
             if (_trackPosition == _length)
             {
@@ -261,7 +268,8 @@ namespace YARG.Core.IO
         Rhythm_6,
         Coop_5,
         Coop_6,
-        Keys,
+        Keys_5,
+        Keys_6,
         Drums,
         EliteDrums,
         Vocals,

@@ -29,6 +29,10 @@ namespace YARG.Core.Chart
         // .mid format uses exclusive boundaries. Other formats should set this based on their own spec.
         private bool _inclusiveSoloBoundary;
 
+        // Set only by LoadUltraStar. Gates the ChildNotes slide-child walk in FixLyricLengths,
+        // which only UltraStar's flattened pitch-slide chains need (see MoonSongLoader.Vocals.cs).
+        private bool _matchSlideChildrenByExactTick;
+
         public bool SoloSectionLengthIncludesTerminalTick => _inclusiveSoloBoundary;
 
         private GameMode _currentMode;
@@ -527,6 +531,7 @@ namespace YARG.Core.Chart
             Instrument.SixFretCoopGuitar => MoonSong.MoonInstrument.GHLiveCoop,
             Instrument.SixFretBass       => MoonSong.MoonInstrument.GHLiveBass,
             Instrument.SixFretRhythm     => MoonSong.MoonInstrument.GHLiveRhythm,
+            Instrument.SixLaneKeys       => MoonSong.MoonInstrument.GHLiveKeys,
 
             Instrument.FourLaneDrums or
             Instrument.FiveLaneDrums or
