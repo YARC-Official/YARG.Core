@@ -17,7 +17,7 @@ namespace YARG.Core.Game
         /// The current version for profile serialization.
         /// Increment this when adding new fields to the profile that may affect deserialization.
         /// </summary>
-        private const int PROFILE_VERSION = 10;
+        internal const int PROFILE_VERSION = 10;
 
         public int Version;
 
@@ -32,6 +32,16 @@ namespace YARG.Core.Game
         public GameMode GameMode;
 
         public PartyVocalsChartPreference PartyVocalsChartPreference;
+
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public VocalBindingOrigin? VocalBindingOrigin { get; internal set; }
+
+        [JsonIgnore]
+        internal Instrument? LegacyVocalInstrument { get; set; }
+
+        [JsonIgnore]
+        internal bool HasUnifiedVocalInstrument => GameMode == GameMode.Vocals &&
+            CurrentInstrument == Instrument.PartyVocals && VocalBindingOrigin.HasValue;
 
         public float NoteSpeed;
         public float HighwayLength;
@@ -64,7 +74,7 @@ namespace YARG.Core.Game
             set => InputCalibrationMilliseconds = (long) (value * 1000);
         }
 
-        public bool HasValidInstrument => GameMode.PossibleInstruments().Contains(CurrentInstrument);
+        public bool HasValidInstrument => HasUnifiedVocalInstrument || GameMode.PossibleInstruments().Contains(CurrentInstrument);
 
         public Guid EnginePreset;
 
@@ -343,6 +353,18 @@ namespace YARG.Core.Game
             }
         }
 
+        public YargProfile CloneForPlayback()
+        {
+            var copy = (YargProfile) MemberwiseClone();
+            copy.FourLaneDrumsHighwayOrdering = FourLaneDrumsHighwayOrdering == null
+                ? null! : (DrumsHighwayItem[]) FourLaneDrumsHighwayOrdering.Clone();
+            copy.ProDrumsHighwayOrdering = ProDrumsHighwayOrdering == null
+                ? null! : (DrumsHighwayItem[]) ProDrumsHighwayOrdering.Clone();
+            copy.FiveLaneDrumsHighwayOrdering = FiveLaneDrumsHighwayOrdering == null
+                ? null! : (DrumsHighwayItem[]) FiveLaneDrumsHighwayOrdering.Clone();
+            return copy;
+        }
+
         public void AddSingleModifier(Modifier modifier)
         {
             // Remove conflicting modifiers first
@@ -508,6 +530,13 @@ namespace YARG.Core.Game
             ValidatePreferredInstrument();
         }
 
+        [OnDeserializing]
+        private void ResetVocalOriginBeforeJsonLoad(StreamingContext context)
+        {
+            VocalBindingOrigin = null;
+            LegacyVocalInstrument = null;
+        }
+
         [OnDeserialized]
         public void ValidateJsonDeserialization(StreamingContext context)
         {
@@ -515,11 +544,7 @@ namespace YARG.Core.Game
             // re-resolved against each song's part count in difficulty select.
             _harmonyIndex = _harmonyIndexFallback;
 
-            // Live profiles migrate; binary replay profiles retain their recorded mode.
-            if (GameMode == GameMode.Vocals && CurrentInstrument == Instrument.PartyVocals)
-            {
-                GameMode = GameMode.PartyVocals;
-            }
+            VocalProfileMigration.CaptureLegacyOrigin(this);
             ValidatePreferredInstrument();
 
             // The saved modifier selection is the serialized source of truth;
@@ -529,6 +554,9 @@ namespace YARG.Core.Game
 
         private void ValidatePreferredInstrument()
         {
+            if (HasUnifiedVocalInstrument && PreferredInstrument == Instrument.PartyVocals)
+                return;
+
             if (!GameMode.PossibleInstruments().Contains(PreferredInstrument))
             {
                 PreferredInstrument = HasValidInstrument ? CurrentInstrument : GameMode.PossibleInstruments()[0];

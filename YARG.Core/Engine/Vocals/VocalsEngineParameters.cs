@@ -76,6 +76,27 @@ namespace YARG.Core.Engine.Vocals
             ValidatePartySession(PartyVocalsMicCount, PartyVocalsChartSource);
         }
 
+        private VocalsEngineParameters(VocalsEngineParameters source, int micCount, Instrument chartSource)
+            : base(source.HitWindow.Clone(), source.MaxMultiplier, source.StarPowerWhammyBuffer,
+                source.SustainDropLeniency, (float[]) source.StarMultiplierThresholds.Clone(),
+                (float[]) source.SoloBonusStarMultiplierThresholds.Clone(), source.EnableLanes)
+        {
+            SongSpeed = source.SongSpeed;
+            PitchWindow = source.PitchWindow;
+            PitchWindowPerfect = source.PitchWindowPerfect;
+            PhraseHitPercent = source.PhraseHitPercent;
+            ApproximateVocalFps = source.ApproximateVocalFps;
+            SingToActivateStarPower = source.SingToActivateStarPower;
+            PointsPerPhrase = source.PointsPerPhrase;
+            PartyVocalsMicCount = micCount;
+            PartyVocalsChartSource = chartSource;
+        }
+
+        internal VocalsEngineParameters CloneForEngine() => new(this, PartyVocalsMicCount, PartyVocalsChartSource);
+
+        internal VocalsEngineParameters CloneForReplay(VocalSessionDefinition session) =>
+            new(this, session.MicCount, session.SourceInstrument);
+
         private static void ValidatePartySession(int count, Instrument source)
         {
             if (count < 1 || count > MAX_PARTY_MIC_COUNT)

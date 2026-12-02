@@ -22,7 +22,10 @@ namespace YARG.Core.Chart
         }
 
         public static bool HasContent(VocalsTrack track) =>
-            track.Parts.Any(part => part.NotePhrases.Any(phrase => !phrase.IsEmpty));
+            track.Parts.Any(HasContent);
+
+        internal static bool HasContent(VocalsPart part) =>
+            part.NotePhrases.Any(phrase => !phrase.IsEmpty);
 
         public static List<VocalsPart> CreateModifiedParts(SongChart chart, Instrument source, YargProfile profile)
         {

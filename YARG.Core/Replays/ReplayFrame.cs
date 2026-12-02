@@ -21,15 +21,24 @@ namespace YARG.Core.Replays
         public readonly BaseStats            Stats;
         public readonly GameInput[]          Inputs;
 
+        internal VocalSessionDefinition? RecordedVocalSession { get; }
+
         public int InputCount => Inputs.Length;
 
         public ReplayFrame(YargProfile profile, BaseEngineParameters param, BaseStats stats, GameInput[] inputs)
+            : this(profile, param, stats, inputs, null)
+        {
+        }
+
+        internal ReplayFrame(YargProfile profile, BaseEngineParameters param, BaseStats stats, GameInput[] inputs,
+            VocalSessionDefinition? recordedVocalSession)
         {
             Profile = profile;
             Stats = stats;
             EngineParameters = param;
             Inputs = inputs;
-            ValidatePartyInputs();
+            RecordedVocalSession = recordedVocalSession;
+            ValidateVocalInputs();
         }
 
         public ReplayFrame(ref FixedArrayStream stream, int version)
@@ -55,7 +64,12 @@ namespace YARG.Core.Replays
                     break;
                 case GameMode.Vocals:
                 case GameMode.PartyVocals:
-                    EngineParameters = new VocalsEngineParameters(ref stream, version);
+                    var parameters = new VocalsEngineParameters(ref stream, version);
+                    EngineParameters = parameters;
+                    if (version >= ReplayIO.VOCAL_SESSION_VERSION)
+                    {
+                        RecordedVocalSession = VocalSessionRecordingSettings.ReadSession(ref stream, Profile, parameters);
+                    }
                     Stats = new VocalsStats(ref stream, version);
                     break;
                 case GameMode.ProKeys:
@@ -76,28 +90,61 @@ namespace YARG.Core.Replays
 
                 Inputs[i] = new GameInput(time, action, value);
             }
-            ValidatePartyInputs();
+            ValidateVocalInputs();
         }
 
-        private void ValidatePartyInputs()
+        private void ValidateVocalInputs()
         {
-            if (Profile.GameMode != GameMode.PartyVocals) return;
-            if (Profile.CurrentInstrument != Instrument.PartyVocals || EngineParameters is not VocalsEngineParameters parameters)
-                throw new InvalidDataException("Invalid Party Vocals replay configuration.");
+            int count;
+            if (RecordedVocalSession != null)
+            {
+                if (RecordedVocalSession.Recording.InputValidation == VocalInputValidation.Legacy)
+                {
+                    return;
+                }
+                count = RecordedVocalSession.MicCount;
+            }
+            else if (Profile.GameMode == GameMode.PartyVocals)
+            {
+                if (Profile.CurrentInstrument != Instrument.PartyVocals || EngineParameters is not VocalsEngineParameters parameters)
+                {
+                    throw new InvalidDataException("Invalid Party Vocals replay configuration.");
+                }
+                count = parameters.PartyVocalsMicCount;
+            }
+            else
+            {
+                return;
+            }
+
             foreach (var input in Inputs)
             {
                 int mic = PartyVocalsInput.UnpackMic(input.Action);
                 var action = PartyVocalsInput.UnpackAction(input.Action);
-                if (mic < 0 || mic >= parameters.PartyVocalsMicCount || action > VocalsAction.StarPower)
-                    throw new InvalidDataException("Party Vocals replay input is outside the recorded session.");
+                if (mic < 0 || mic >= count || action > VocalsAction.StarPower)
+                {
+                    throw new InvalidDataException("Vocal replay input is outside the recorded session.");
+                }
             }
         }
 
         public void Serialize(BinaryWriter writer)
         {
+            var session = RecordedVocalSession;
+            if (Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals || session != null)
+            {
+                if (session == null || EngineParameters is not VocalsEngineParameters parameters)
+                {
+                    throw new InvalidDataException("Use VocalReplayFrameWriter to record a resolved vocal session.");
+                }
+                session.Recording.Validate(session.EffectiveSelection, Profile, parameters);
+                ValidateVocalInputs();
+            }
+
             FRAME_TAG.Serialize(writer);
             Profile.Serialize(writer);
             EngineParameters.Serialize(writer);
+            session?.Recording.Serialize(writer, session.EffectiveSelection);
             Stats.Serialize(writer);
 
             writer.Write(InputCount);

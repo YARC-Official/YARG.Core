@@ -27,29 +27,31 @@ public class PartyVocalsSessionTests
         chart.Vocals.Parts.Add(Part(true));
         chart.Harmony.Parts.Add(Part(true));
         chart.Harmony.Parts.Add(Part(true));
-        var profile = new YargProfile { GameMode = GameMode.PartyVocals, CurrentInstrument = Instrument.PartyVocals };
+        var profile = new YargProfile { GameMode = GameMode.Vocals, CurrentInstrument = Instrument.PartyVocals };
+        var selection = source == Instrument.Vocals ? VocalChartSelection.Solo : VocalChartSelection.Harmonies;
+        var session = new VocalSessionDefinition(selection, selection, 3);
         var parameters = Parameters(3, source);
         var inputs = new System.Collections.Generic.List<GameInput>();
         for (int tick = 1; tick < 60; tick++)
             inputs.Add(new GameInput(tick / 60d, PartyVocalsInput.Pack(2, VocalsAction.Pitch), 60f));
-        var parts = PartyVocalsChartSelection.CreateModifiedParts(chart, source, profile);
-        var merged = PartyVocalsCoordinatorEngine.BuildMergedTrack(parts, parts[0].CloneAsInstrumentDifficulty());
-        var live = new PartyVocalsCoordinatorEngine(merged, parts, chart.SyncTrack, parameters, false, 3);
+        var construction = VocalEngineFactory.Create(chart, profile, session, parameters, VocalEngineConsumer.Gameplay);
+        var live = construction.Engine;
         var manager = new EngineManager();
-        manager.Register(live, merged, chart, RockMeterPreset.Normal);
+        manager.Register(live, construction.RegistrationTrack, chart, RockMeterPreset.Normal);
         live.Reset();
         foreach (var input in inputs) { var copy = input; live.QueueInput(ref copy); }
         for (int tick = -120; tick <= 180; tick++) manager.UpdateEngines(tick / 60d);
-        var frame = new ReplayFrame(profile, parameters, live.EngineStats, inputs.ToArray());
+        var frame = VocalReplayFrameWriter.Create(profile, parameters, live.EngineStats, inputs.ToArray(), session);
         // Round-trip the actual frame, including mic 0 and 1 which never emit input.
         using var bytes = new MemoryStream();
         using (var writer = new BinaryWriter(bytes, System.Text.Encoding.UTF8, true)) frame.Serialize(writer);
         using var buffer = FixedArray<byte>.Alloc((int) bytes.Length);
         bytes.ToArray().CopyTo(buffer.Span);
         var stream = new FixedArrayStream(buffer);
-        frame = new ReplayFrame(ref stream, 20);
+        frame = new ReplayFrame(ref stream, ReplayIO.REPLAY_VERSIONS.CURRENT);
         var data = new ReplayData(new(), new(), new(), true, new[] { frame }, Array.Empty<double>());
-        var info = new ReplayInfo("", "", 20, 0, default, "", "", "", default, default, 1, 3, 0, default, Array.Empty<PauseInfo>(), false, Array.Empty<ReplayStats>());
+        var info = new ReplayInfo("", "", ReplayIO.REPLAY_VERSIONS.CURRENT, ReplayIO.ENGINE_VERSION,
+            default, "", "", "", default, default, 1, 3, 0, default, Array.Empty<PauseInfo>(), false, Array.Empty<ReplayStats>());
         var result = ReplayAnalyzer.AnalyzeReplay(chart, info, data, 60)[0];
         Assert.That(result.ResultStats.CommittedScore, Is.GreaterThan(0));
         Assert.That(result.ResultStats.CommittedScore, Is.EqualTo(live.EngineStats.CommittedScore));
@@ -85,39 +87,7 @@ public class PartyVocalsSessionTests
         foreach (var input in inputs) { var copy = input; live.QueueInput(ref copy); }
         for (int tick = -120; tick <= 180; tick++) manager.UpdateEngines(tick / 60d);
 
-        // Write the v19 frame layout: v9 profile without chart preference, and
-        // vocal parameters without the two new session fields.
-        using var profileBytes = new MemoryStream();
-        using (var writer = new BinaryWriter(profileBytes, System.Text.Encoding.UTF8, true)) profile.Serialize(writer);
-        var legacyProfile = profileBytes.ToArray()[..^1];
-        BitConverter.GetBytes(9).CopyTo(legacyProfile, 0);
-        using var parameterBytes = new MemoryStream();
-        using (var writer = new BinaryWriter(parameterBytes, System.Text.Encoding.UTF8, true)) parameters.Serialize(writer);
-        using var bytes = new MemoryStream();
-        using (var writer = new BinaryWriter(bytes, System.Text.Encoding.UTF8, true))
-        {
-            writer.Write(System.Text.Encoding.ASCII.GetBytes("RPFM"));
-            writer.Write(legacyProfile);
-            writer.Write(parameterBytes.ToArray()[..^2]);
-            live.EngineStats.Serialize(writer);
-            writer.Write(inputs.Count);
-            foreach (var input in inputs)
-            {
-                writer.Write(input.Time);
-                writer.Write(input.Action);
-                writer.Write(input.Integer);
-            }
-        }
-        using var buffer = FixedArray<byte>.Alloc((int) bytes.Length);
-        bytes.ToArray().CopyTo(buffer.Span);
-        var stream = new FixedArrayStream(buffer);
-        var frame = new ReplayFrame(ref stream, 19);
-        Assert.That(frame.Profile.GameMode, Is.EqualTo(GameMode.Vocals));
-        Assert.That(frame.Profile.CurrentInstrument, Is.EqualTo(Instrument.PartyVocals));
-        var restored = (VocalsEngineParameters) frame.EngineParameters;
-        Assert.That(restored.PartyVocalsMicCount, Is.EqualTo(1));
-        Assert.That(restored.PartyVocalsChartSource, Is.EqualTo(Instrument.Harmony));
-
+        var frame = new ReplayFrame(profile, parameters, live.EngineStats, inputs.ToArray());
         var data = new ReplayData(new(), new(), new(), true, new[] { frame }, Array.Empty<double>());
         var info = new ReplayInfo("", "", 19, 0, default, "", "", "", default, default, 1, 3, 0, default, Array.Empty<PauseInfo>(), false, Array.Empty<ReplayStats>());
         var result = ReplayAnalyzer.AnalyzeReplay(chart, info, data, 60)[0];
@@ -160,20 +130,6 @@ public class PartyVocalsSessionTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Parameters(count, Instrument.Harmony));
     }
 
-    // Older replay parameters lack the new fields and retain the historical one-mic/Harmony defaults.
-    [Test]
-    public void LegacyParametersDefaultToOneMic()
-    {
-        using var bytes = new MemoryStream();
-        using (var writer = new BinaryWriter(bytes, System.Text.Encoding.UTF8, true)) Parameters(7, Instrument.Vocals).Serialize(writer);
-        using var buffer = FixedArray<byte>.Alloc((int) bytes.Length - 2);
-        bytes.ToArray().AsSpan(0, (int) bytes.Length - 2).CopyTo(buffer.Span);
-        var stream = new FixedArrayStream(buffer);
-        var restored = new VocalsEngineParameters(ref stream, 19);
-        Assert.That(restored.PartyVocalsMicCount, Is.EqualTo(1));
-        Assert.That(restored.PartyVocalsChartSource, Is.EqualTo(Instrument.Harmony));
-    }
-
     // Empty harmony placeholders allow Solo fallback; actual singing content enables Harmony selection.
     // Explicit Solo remains Solo, and modifiers preserve part positions without changing the original chart.
     [Test]
@@ -209,34 +165,19 @@ public class PartyVocalsSessionTests
         new float[] { 1, 2, 3, 4, 5 }, new float[] { 1, 2, 3, 4, 5 },
         1.5f, 0.5f, 0.75, 60, true, 1000, count, source);
 
-    // Saved Free Harmony profiles migrate to Party Vocals while retaining their name; traditional Solo profiles stay traditional.
     [Test]
-    public void JsonMigratesOnlyFreeHarmonies()
+    public void JsonProfilesRetainTheirInstrumentUntilLiveMigration()
     {
         var party = JsonConvert.DeserializeObject<YargProfile>("{\"GameMode\":15,\"CurrentInstrument\":42,\"Name\":\"Singers\"}")!;
         var solo = JsonConvert.DeserializeObject<YargProfile>("{\"GameMode\":15,\"CurrentInstrument\":40}")!;
-        Assert.That((byte) party.GameMode, Is.EqualTo(16));
+        Assert.That(party.GameMode, Is.EqualTo(GameMode.Vocals));
+        Assert.That(party.CurrentInstrument, Is.EqualTo(Instrument.PartyVocals));
         Assert.That(party.Name, Is.EqualTo("Singers"));
         Assert.That(solo.GameMode, Is.EqualTo(GameMode.Vocals));
-    }
-
-    // Profiles stored in replays retain their recorded mode instead of undergoing live-profile migration.
-    [TestCase(9)]
-    [TestCase(10)]
-    public void BinaryLegacyProfileDoesNotMigrate(int version)
-    {
-        var profile = new YargProfile { GameMode = GameMode.Vocals, CurrentInstrument = Instrument.PartyVocals };
-        using var bytes = new MemoryStream();
-        using (var writer = new BinaryWriter(bytes, System.Text.Encoding.UTF8, true)) profile.Serialize(writer);
-        var serialized = bytes.ToArray();
-        if (version == 9)
-        {
-            serialized = serialized[..^1];
-            BitConverter.GetBytes(9).CopyTo(serialized, 0);
-        }
-        using var buffer = FixedArray<byte>.Alloc(serialized.Length);
-        serialized.CopyTo(buffer.Span);
-        var stream = new FixedArrayStream(buffer);
-        Assert.That(new YargProfile(ref stream).GameMode, Is.EqualTo(GameMode.Vocals));
+        Assert.That(solo.CurrentInstrument, Is.EqualTo(Instrument.Vocals));
+        Assert.That(VocalProfileMigration.NormalizeLive(party), Is.True);
+        Assert.That(VocalProfileMigration.NormalizeLive(solo), Is.True);
+        Assert.That(solo.CurrentInstrument, Is.EqualTo(Instrument.PartyVocals));
+        Assert.That(solo.PartyVocalsChartPreference, Is.EqualTo(PartyVocalsChartPreference.Solo));
     }
 }

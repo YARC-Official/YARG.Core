@@ -10,7 +10,6 @@ using YARG.Core.Engine.Guitar.Engines;
 using YARG.Core.Engine.Keys.Engines;
 using YARG.Core.Engine.Keys;
 using YARG.Core.Engine.Vocals;
-using YARG.Core.Engine.Vocals.Engines;
 using YARG.Core.Game;
 using YARG.Core.Logging;
 using Cysharp.Text;
@@ -58,6 +57,12 @@ namespace YARG.Core.Replays.Analyzer
         {
             var analyzer = new ReplayAnalyzer(chart, info, data, fps, frameNum);
             return analyzer.Analyze();
+        }
+
+        internal static AnalysisResult[] AnalyzeReplay(SongChart chart, ReplayInfo info, ReplayData data,
+            IReadOnlyList<double> updateTimes)
+        {
+            return new ReplayAnalyzer(chart, info, data, 0, -1).Analyze(updateTimes);
         }
 
         public static string PrintStatDifferences(BaseStats originalStats, BaseStats resultStats)
@@ -148,7 +153,7 @@ namespace YARG.Core.Replays.Analyzer
             return sb.ToString();
         }
 
-        private AnalysisResult[] Analyze()
+        private AnalysisResult[] Analyze(IReadOnlyList<double>? updateTimes = null)
         {
             var frames = new List<ReplayFrame>();
             for (int i = 0; i < _replayData.Frames.Length; i++)
@@ -156,11 +161,11 @@ namespace YARG.Core.Replays.Analyzer
                 frames.Add(_replayData.Frames[i]);
             }
 
-            var replayResults = RunFrames(frames);
+            var replayResults = RunFrames(frames, updateTimes);
             return replayResults.ToArray();
         }
 
-        private List<AnalysisResult> RunFrames(List<ReplayFrame> frames)
+        private List<AnalysisResult> RunFrames(List<ReplayFrame> frames, IReadOnlyList<double>? updateTimes)
         {
             var engines = new List<BaseEngine>();
             var manager = new EngineManager();
@@ -168,9 +173,22 @@ namespace YARG.Core.Replays.Analyzer
             var results = new List<AnalysisResult>();
             foreach (var frame in frames)
             {
-                var engine = CreateEngine(frame.Profile, frame.EngineParameters);
+                BaseEngine engine;
+                if (frame.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals)
+                {
+                    var session = VocalReplaySessionResolver.Resolve(_chart, _replayInfo, frame);
+                    var vocal = VocalEngineFactory.Create(_chart, frame.Profile, session,
+                        (VocalsEngineParameters) frame.EngineParameters, VocalEngineConsumer.Analyzer);
+                    var rockMeter = _replayData.GetRockMeterPreset(frame.Profile.RockMeterPreset) ?? RockMeterPreset.Normal;
+                    engine = vocal.Engine;
+                    manager.Register(vocal.Engine, vocal.RegistrationTrack, vocal.RegistrationIndex, _chart, rockMeter);
+                }
+                else
+                {
+                    engine = CreateEngine(frame.Profile, frame.EngineParameters);
+                    RegisterEngine(frame.Profile, engine, manager, frame);
+                }
                 engines.Add(engine);
-                RegisterEngine(frame.Profile, engine, manager, frame.EngineParameters, frame);
                 engine.SetSpeed(frame.EngineParameters.SongSpeed);
                 engine.Reset();
 
@@ -190,7 +208,7 @@ namespace YARG.Core.Replays.Analyzer
             // Seems like a sensible default?
             _fps = _fps > 0 ? _fps : 60;
             int[] currentInput = new int[engines.Count];
-            foreach (var time in GenerateFrameTimes(-2, maxTime))
+            foreach (var time in updateTimes ?? GenerateFrameTimes(-2, maxTime))
             {
                 for (var i = 0;i < engines.Count; i++) {
                     for (; currentInput[i] < frames[i].Inputs.Length; currentInput[i]++)
@@ -223,7 +241,7 @@ namespace YARG.Core.Replays.Analyzer
             return results;
         }
 
-        private void RegisterEngine(YargProfile profile, BaseEngine engine, EngineManager manager, BaseEngineParameters parameters, ReplayFrame frame)
+        private void RegisterEngine(YargProfile profile, BaseEngine engine, EngineManager manager, ReplayFrame frame)
         {
             var rockMeterPreset = _replayData.GetRockMeterPreset(frame.Profile.RockMeterPreset)
                 ?? RockMeterPreset.Normal;
@@ -275,33 +293,6 @@ namespace YARG.Core.Replays.Analyzer
                         .GetDifficulty(profile.CurrentDifficulty).Clone();
                     profile.ApplyModifiers(fiveLaneNotes, _chart.SyncTrack);
                     manager.Register((FiveLaneKeysEngine)engine, fiveLaneNotes, _chart, rockMeterPreset);
-                    break;
-                }
-                case GameMode.PartyVocals:
-                {
-                    var vocalParameters = (VocalsEngineParameters) parameters;
-                    var parts = PartyVocalsChartSelection.CreateModifiedParts(_chart, vocalParameters.PartyVocalsChartSource, profile);
-                    var merged = PartyVocalsCoordinatorEngine.BuildMergedTrack(parts, parts[0].CloneAsInstrumentDifficulty());
-                    manager.Register((VocalsEngine) engine, merged, _chart, rockMeterPreset);
-                    break;
-                }
-                case GameMode.Vocals:
-                {
-                    var multiTrack = _chart.GetVocalsTrack(profile.CurrentInstrument);
-
-                    if (profile.CurrentInstrument == Instrument.PartyVocals)
-                    {
-                        // Free Harmonies: register with modified primary chart (HARM1)
-                        var primaryPart = multiTrack.Parts[0].Clone();
-                        profile.ApplyVocalModifiers(primaryPart);
-                        manager.Register((VocalsEngine)engine, primaryPart.CloneAsInstrumentDifficulty(), _chart, rockMeterPreset);
-                        break;
-                    }
-
-                    // Get the notes
-                    var notes = multiTrack.Parts[profile.HarmonyIndex].Clone();
-                    profile.ApplyVocalModifiers(notes);
-                    manager.Register((VocalsEngine)engine, notes.CloneAsInstrumentDifficulty(), _chart, rockMeterPreset);
                     break;
                 }
                 default:
@@ -420,52 +411,6 @@ namespace YARG.Core.Replays.Analyzer
                         fiveLaneNotes,
                         _chart.SyncTrack,
                         (KeysEngineParameters) parameters,
-                        profile.IsBot);
-                }
-                case GameMode.PartyVocals:
-                {
-                    var vocalParameters = (VocalsEngineParameters) parameters;
-                    var parts = PartyVocalsChartSelection.CreateModifiedParts(_chart, vocalParameters.PartyVocalsChartSource, profile);
-                    return new PartyVocalsCoordinatorEngine(
-                        PartyVocalsCoordinatorEngine.BuildMergedTrack(parts, parts[0].CloneAsInstrumentDifficulty()),
-                        parts, _chart.SyncTrack, vocalParameters, profile.IsBot,
-                        micCount: vocalParameters.PartyVocalsMicCount);
-                }
-                case GameMode.Vocals:
-                {
-                    var multiTrack = _chart.GetVocalsTrack(profile.CurrentInstrument);
-
-                    if (profile.CurrentInstrument == Instrument.PartyVocals)
-                    {
-                        // Free Harmonies: clone and modify ALL parts so vocal modifiers
-                        // apply to every HARM line, matching live gameplay behavior.
-                        var modifiedParts = new List<VocalsPart>();
-                        foreach (var part in multiTrack.Parts)
-                        {
-                            var cloned = part.Clone();
-                            profile.ApplyVocalModifiers(cloned);
-                            modifiedParts.Add(cloned);
-                        }
-                        return new PartyVocalsCoordinatorEngine(
-                            PartyVocalsCoordinatorEngine.BuildMergedTrack(
-                                modifiedParts, modifiedParts[0].CloneAsInstrumentDifficulty()),
-                            modifiedParts,
-                            _chart.SyncTrack,
-                            (VocalsEngineParameters) parameters,
-                            profile.IsBot,
-                            micCount: 1);
-                    }
-
-                    // Get the notes
-                    var notes = multiTrack.Parts[profile.HarmonyIndex].Clone();
-                    profile.ApplyVocalModifiers(notes);
-
-                    // Create engine
-                    return new YargVocalsEngine(
-                        // hate the double-clone lol but for now it'll be fine
-                        notes.CloneAsInstrumentDifficulty(),
-                        _chart.SyncTrack,
-                        (VocalsEngineParameters) parameters,
                         profile.IsBot);
                 }
                 default:

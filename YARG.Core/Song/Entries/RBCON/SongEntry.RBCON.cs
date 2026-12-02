@@ -113,7 +113,6 @@ namespace YARG.Core.Song
         public override SongChart? LoadChart()
         {
             MidiFile midi;
-            var readingSettings = MidiSettingsLatin1.Instance; // RBCONs are always Latin-1
             // Read base MIDI
             using (var mainMidi = GetMainMidiData())
             {
@@ -121,7 +120,7 @@ namespace YARG.Core.Song
                 {
                     return null;
                 }
-                midi = MidiFile.Read(mainMidi.ToReferenceStream(), readingSettings);
+                midi = ReadRockBandMidi(mainMidi);
             }
 
             // Merge update MIDI
@@ -139,8 +138,7 @@ namespace YARG.Core.Song
                 }
 
                 using var updateMidi = FixedArray.LoadFile(updateFilename);
-                var update = MidiFile.Read(updateMidi.ToReferenceStream(), readingSettings);
-                midi.Merge(update, false);
+                MergeRockBandMidi(midi, updateMidi);
             }
 
             // Merge upgrade MIDI
@@ -152,22 +150,34 @@ namespace YARG.Core.Song
                     return null;
                 }
 
-                var upgrade = MidiFile.Read(upgradeMidi.ToReferenceStream(), readingSettings);
-                midi.Merge(upgrade, false);
+                MergeRockBandMidi(midi, upgradeMidi);
             }
 
-            var parseSettings = new ParseSettings()
-            {
-                HopoThreshold = _settings.HopoThreshold,
-                SustainCutoffThreshold = _settings.SustainCutoffThreshold,
-                StarPowerNote = _settings.OverdiveMidiNote,
-                TuningOffsetCents = _settings.TuningOffsetCents,
-                DrumsType = DrumsType.FourLane,
-                ChordHopoCancellation = true,
-                NoteSnapThreshold = NOTE_SNAP_THRESHOLD
-            };
+            var parseSettings = GetParseSettings();
             return SongChart.FromMidi(in parseSettings, midi);
         }
+
+        private static MidiFile ReadRockBandMidi(FixedArray<byte> bytes)
+        {
+            using var stream = bytes.ToReferenceStream();
+            return MidiFile.Read(stream, MidiSettingsLatin1.Instance);
+        }
+
+        private static void MergeRockBandMidi(MidiFile destination, FixedArray<byte> overlay)
+        {
+            destination.Merge(ReadRockBandMidi(overlay), false);
+        }
+
+        private ParseSettings GetParseSettings() => new()
+        {
+            HopoThreshold = _settings.HopoThreshold,
+            SustainCutoffThreshold = _settings.SustainCutoffThreshold,
+            StarPowerNote = _settings.OverdiveMidiNote,
+            TuningOffsetCents = _settings.TuningOffsetCents,
+            DrumsType = DrumsType.FourLane,
+            ChordHopoCancellation = true,
+            NoteSnapThreshold = NOTE_SNAP_THRESHOLD
+        };
 
         internal static ScanResult ValidateMoggHeader(Stream stream)
         {
@@ -553,9 +563,11 @@ namespace YARG.Core.Song
                 var drumsType = DrumsType.ProDrums;
 
                 int bufLength = mainMidi.Length;
+                byte updateCandidates = 0;
+                byte upgradeCandidates = 0;
                 if (updateMidi != null)
                 {
-                    var updateResult = ParseMidi(updateMidi, ref entry._parts, ref drumsType);
+                    var updateResult = ParseMidi(updateMidi, ref entry._parts, ref drumsType, out updateCandidates);
                     switch (updateResult.Error)
                     {
                         case ScanResult.InvalidResolution:      return ScanResult.InvalidResolution_Update;
@@ -566,7 +578,7 @@ namespace YARG.Core.Song
 
                 if (upgradeMidi != null)
                 {
-                    var upgradeResult = ParseMidi(upgradeMidi, ref entry._parts, ref drumsType);
+                    var upgradeResult = ParseMidi(upgradeMidi, ref entry._parts, ref drumsType, out upgradeCandidates);
                     switch (upgradeResult.Error)
                     {
                         case ScanResult.InvalidResolution:      return ScanResult.InvalidResolution_Upgrade;
@@ -575,23 +587,48 @@ namespace YARG.Core.Song
                     bufLength += upgradeMidi.Length;
                 }
 
-                var resolution = ParseMidi(mainMidi, ref entry._parts, ref drumsType);
+                var resolution = ParseMidi(mainMidi, ref entry._parts, ref drumsType, out byte mainCandidates);
                 if (!resolution)
                 {
                     return resolution.Error;
                 }
 
-                if (!IsValid(in entry._parts))
-                {
-                    return ScanResult.NoNotes;
-                }
-
-                entry._parts.ProDrums.Difficulties = entry._parts.FourLaneDrums.Difficulties;
                 entry._settings.SustainCutoffThreshold = resolution.Value / 3;
                 if (entry._settings.HopoThreshold == -1)
                 {
                     entry._settings.HopoThreshold = entry._settings.SustainCutoffThreshold;
                 }
+
+                if ((mainCandidates | updateCandidates | upgradeCandidates) != 0)
+                {
+                    var parseSettings = entry.GetParseSettings();
+                    byte sparseMask = GetSourceSparseHarmonyMask(mainMidi, mainCandidates, in parseSettings);
+                    if (updateMidi != null)
+                    {
+                        sparseMask |= GetSourceSparseHarmonyMask(updateMidi, updateCandidates, in parseSettings);
+                    }
+                    if (upgradeMidi != null)
+                    {
+                        sparseMask |= GetSourceSparseHarmonyMask(upgradeMidi, upgradeCandidates, in parseSettings);
+                    }
+
+                    // An overlay can replace the HARM1 windows or the original singer.
+                    // Confirm newly discovered parts survived the same merge as gameplay.
+                    if (sparseMask != 0 && (updateMidi != null || upgradeMidi != null))
+                    {
+                        sparseMask &= GetMergedSparseHarmonyMask(mainMidi, updateMidi, upgradeMidi, in parseSettings);
+                    }
+                    entry._parts.HarmonyVocals.SubTracks |= sparseMask;
+                }
+
+                if (!IsValid(in entry._parts))
+                {
+                    updateMidi?.Dispose();
+                    upgradeMidi?.Dispose();
+                    return ScanResult.NoNotes;
+                }
+
+                entry._parts.ProDrums.Difficulties = entry._parts.FourLaneDrums.Difficulties;
 
                 using var buffer = FixedArray<byte>.Alloc(bufLength);
                 unsafe
@@ -629,6 +666,32 @@ namespace YARG.Core.Song
                 YargLogger.LogException(ex);
                 return ScanResult.PossibleCorruption;
             }
+        }
+
+        private static byte GetMergedSparseHarmonyMask(FixedArray<byte> mainMidi, FixedArray<byte>? updateMidi,
+            FixedArray<byte>? upgradeMidi, in ParseSettings settings)
+        {
+            return GetLoadedAdditionalHarmonyMask(ReadMergedMidi, in settings);
+
+            MidiFile ReadMergedMidi()
+            {
+                var merged = ReadRockBandMidi(mainMidi);
+                if (updateMidi != null)
+                {
+                    MergeRockBandMidi(merged, updateMidi);
+                }
+                if (upgradeMidi != null)
+                {
+                    MergeRockBandMidi(merged, upgradeMidi);
+                }
+                return merged;
+            }
+        }
+
+        private static byte GetSourceSparseHarmonyMask(FixedArray<byte> bytes, byte candidates, in ParseSettings settings)
+        {
+            return candidates == 0 ? (byte) 0 :
+                (byte) (candidates & GetLoadedAdditionalHarmonyMask(() => ReadRockBandMidi(bytes), in settings));
         }
 
         protected Stream? LoadUpdateMoggStream()

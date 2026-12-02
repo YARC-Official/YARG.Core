@@ -111,6 +111,8 @@ namespace YARG.Core.Audio
 
         public abstract MicId Id { get; }
 
+        public virtual bool MatchesInputDevice(InputDeviceInfo input) => Id == input.Id;
+
         /// <summary>
         /// Converts this microphone into its serialized form.
         /// </summary>

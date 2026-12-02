@@ -118,6 +118,7 @@ namespace YARG.Core.Engine.Vocals.Engines
         // the union size.
         private readonly List<(uint Start, uint End)>[] _partCoveredSpans;
         private readonly double[] _broadcastDirectTicks;
+        private readonly SharedVocalDirectCredit[]? _sharedDirectCredit;
 
         // Per-mic bitmask of parts each mic hit at ANY point during the current visual frame.
         // OR-accumulated across ticks and reset per frame (ResetMicSangFlags), mirroring
@@ -159,7 +160,8 @@ namespace YARG.Core.Engine.Vocals.Engines
             VocalsEngineParameters engineParameters,
             bool isBot,
             int micCount,
-            int botPartIndex = 0)
+            int botPartIndex = 0,
+            bool useSharedDirectCredit = false)
             : base(noteTrack, syncTrack, engineParameters, isBot)
         {
             int partCount = allParts.Count;
@@ -190,11 +192,16 @@ namespace YARG.Core.Engine.Vocals.Engines
             _micCurrentlyHittingPitchedParts = new uint[micCount];
             _micMatchedAllTalkie = new bool[micCount];
             _partCoveredSpans = new List<(uint Start, uint End)>[partCount];
+            _sharedDirectCredit = useSharedDirectCredit ? new SharedVocalDirectCredit[partCount] : null;
             for (int j = 0; j < partCount; j++)
             {
                 // Allocated once; ResetPhraseState clears (not reallocates) the
                 // contents each phrase, and per-event merging is O(1) amortized.
                 _partCoveredSpans[j] = new List<(uint Start, uint End)>(4);
+                if (_sharedDirectCredit is not null)
+                {
+                    _sharedDirectCredit[j] = new SharedVocalDirectCredit();
+                }
             }
             _broadcastDirectTicks = new double[partCount];
             _micHittingPartsThisFrame = new uint[micCount];
@@ -677,6 +684,13 @@ namespace YARG.Core.Engine.Vocals.Engines
             {
                 spans.Clear();
             }
+            if (_sharedDirectCredit is not null)
+            {
+                foreach (var coverage in _sharedDirectCredit)
+                {
+                    coverage.Clear();
+                }
+            }
             Array.Clear(_broadcastDirectTicks, 0, _broadcastDirectTicks.Length);
             Array.Clear(_micHittingPartsThisFrame, 0, _micHittingPartsThisFrame.Length);
             Array.Clear(_micSangThisTick, 0, _micSangThisTick.Length);
@@ -716,11 +730,10 @@ namespace YARG.Core.Engine.Vocals.Engines
                 _micMatchedAllTalkie[i] = mask != 0u && (rawPitchedMask & mask) == 0u;
             }
 
-            // Direct credit: binary across mics. All-talkie matched sets BROADCAST
-            // here instead of entering the conserved buckets: every matched part is
-            // credited the mic's own per-part delta for it (capped by that part's own
-            // phrase total in the allocator), so overlapping talkie lines all complete.
-            // Pitched/mixed sets keep the prior routing unchanged.
+            // All-talkie matches contribute directly to every matched part. Pitched
+            // matches contribute directly when unambiguous; other matches go to buckets.
+            uint earliestCreditTick = _sharedDirectCredit is null ? 0u :
+                SyncTrack.TimeToTick(CurrentTime - 1.0 / EngineParameters.ApproximateVocalFps);
             for (int j = 0; j < partCount; j++)
             {
                 double maxDelta = 0;
@@ -731,6 +744,19 @@ namespace YARG.Core.Engine.Vocals.Engines
                     if ((m & (1u << j)) == 0u)
                         continue;
 
+                    if (_sharedDirectCredit is not null)
+                    {
+                        if (_micMatchedAllTalkie[i] || PopCount(m) == 1)
+                        {
+                            var subEngine = _subEngines[i];
+                            _harmDirectTicks[j] += _sharedDirectCredit[j].Credit(subEngine.LastCreditSpanStartTick,
+                                coverageEnd, subEngine.LastTickPartDeltas[j], _micMatchedAllTalkie[i], earliestCreditTick);
+                        }
+                        continue;
+                    }
+
+                    // Historical recordings added the best delta of each engine update,
+                    // even when successive microphone updates covered the same ticks.
                     if (_micMatchedAllTalkie[i])
                     {
                         // Broadcast: this part takes this mic's per-part delta for it,
@@ -745,6 +771,11 @@ namespace YARG.Core.Engine.Vocals.Engines
                         if (_lastTickMicDeltas[i] > maxDelta) maxDelta = _lastTickMicDeltas[i];
                     }
                     // else: pitched/mixed ambiguous set → conserved bucket only
+                }
+
+                if (_sharedDirectCredit is not null)
+                {
+                    continue;
                 }
 
                 // Broadcast budget = TEMPORAL UNION of every mic's covered ticks

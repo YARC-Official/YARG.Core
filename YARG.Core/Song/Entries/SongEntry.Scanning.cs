@@ -1,6 +1,10 @@
-﻿using System.Text;
+﻿using System;
+using System.Text;
+using Melanchall.DryWetMidi.Core;
+using MoonscraperChartEditor.Song.IO;
 using YARG.Core.Chart;
 using YARG.Core.IO;
+using YARG.Core.Logging;
 
 namespace YARG.Core.Song
 {
@@ -8,6 +12,26 @@ namespace YARG.Core.Song
     {
         private protected static ScanExpected<long> ParseMidi(FixedArray<byte> file, ref AvailableParts parts, ref DrumsType drumsType)
         {
+            var result = ParseMidi(file, ref parts, ref drumsType, out byte sparseCandidates);
+            if (sparseCandidates != 0)
+            {
+                var bytes = file;
+                byte loadedMask = GetLoadedAdditionalHarmonyMask(ReadMidi, ParseSettings.Default_Midi);
+                parts.HarmonyVocals.SubTracks |= (byte) (sparseCandidates & loadedMask);
+
+                MidiFile ReadMidi()
+                {
+                    using var stream = bytes.ToReferenceStream();
+                    return MidFileLoader.LoadMidiFile(stream);
+                }
+            }
+            return result;
+        }
+
+        private protected static ScanExpected<long> ParseMidi(FixedArray<byte> file, ref AvailableParts parts,
+            ref DrumsType drumsType, out byte sparseCandidates)
+        {
+            sparseCandidates = 0;
             var midiFile = YARGMidiFile.Load(file);
             if (midiFile.Resolution == 0)
             {
@@ -86,7 +110,35 @@ namespace YARG.Core.Song
                     parts.HarmonyVocals.ActivateSubtrack(2);
                 }
             }
+            else
+            {
+                // HARM1 can supply scoring windows without containing a singer.
+                sparseCandidates = (byte) ((harm2 ? 1 << 1 : 0) | (harm3 ? 1 << 2 : 0));
+            }
             return midiFile.Resolution;
+        }
+
+        private protected static byte GetLoadedAdditionalHarmonyMask(Func<MidiFile> readMidi, in ParseSettings settings)
+        {
+            try
+            {
+                var loader = MoonSongLoader.LoadMidi(settings, readMidi());
+                var harmony = loader.LoadVocalsTrack(Instrument.Harmony);
+                byte mask = 0;
+                for (int index = 1; index < harmony.Parts.Count && index < 3; index++)
+                {
+                    if (PartyVocalsChartSelection.HasContent(harmony.Parts[index]))
+                    {
+                        mask |= (byte) (1 << index);
+                    }
+                }
+                return mask;
+            }
+            catch (Exception exception)
+            {
+                YargLogger.LogException(exception, "Could not validate sparse harmony availability.");
+                return 0;
+            }
         }
 
         protected static void FinalizeDrums(ref AvailableParts parts, DrumsType drumsType)

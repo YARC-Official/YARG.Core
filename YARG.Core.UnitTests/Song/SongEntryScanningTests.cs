@@ -167,6 +167,106 @@ public class SongEntryScanningTests
         }
     }
 
+    [TestCase("interior", 0b100, false, false)]
+    [TestCase("interior", 0b100, false, true)]
+    // The production loader copies scoring windows as it reads each harmony track.
+    [TestCase("interior", 0, true, true)]
+    [TestCase("pickup", 0b100, false, true)]
+    [TestCase("disjoint", 0, false, false)]
+    [TestCase("mixed", 0b010, false, false)]
+    [TestCase("missing", 0, false, false)]
+    [TestCase("empty", 0, false, false)]
+    [TestCase("unmatched", 0, false, false)]
+    [TestCase("mismatch", 0, false, false)]
+    [TestCase("zero-disjoint", 0, false, false)]
+    [TestCase("zero-pickup", 0b100, false, false)]
+    public void SparseHarmonyScanMatchesLoadedPartContent(string scenario, int expectedMask, bool reverseTracks,
+        bool useVelocityZero)
+    {
+        var data = SparseHarmonyMidi(scenario, reverseTracks, useVelocityZero);
+        var (result, parts) = ParseMidi(data);
+        using var stream = new MemoryStream(data);
+        var chart = SongChart.FromMidi(ParseSettings.Default_Midi, MidFileLoader.LoadMidiFile(stream));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.HasValue, Is.True);
+            Assert.That(parts.FiveFretGuitar.IsActive(), Is.True);
+            Assert.That(parts.HarmonyVocals.SubTracks, Is.EqualTo(expectedMask));
+            Assert.That(HarmonyContentMask(chart), Is.EqualTo(expectedMask));
+            Assert.That(VocalChartSelector.TryResolve(chart, VocalChartSelection.Harmonies, out _),
+                Is.EqualTo(expectedMask != 0));
+            if (scenario is "pickup" or "zero-pickup")
+            {
+                Assert.That(chart.Harmony.Parts[2].NotePhrases[0].Tick, Is.EqualTo(5u));
+                Assert.That(chart.Harmony.Parts[2].NotePhrases[0].PhraseParentNote.ChildNotes[0].HarmonyPart,
+                    Is.EqualTo(2));
+            }
+        }
+    }
+
+    internal static int HarmonyContentMask(SongChart chart) => chart.Harmony.Parts
+        .Select((part, slot) => part.NotePhrases.Any(phrase => !phrase.IsEmpty) ? 1 << slot : 0).Sum();
+
+    internal static byte[] SparseHarmonyMidi(string scenario, bool reverseTracks = false, bool useVelocityZero = false)
+    {
+        var tracks = new List<TrackChunk> { MakeSyncTrack(), MakeGuitarTrack() };
+        if (scenario == "guitar")
+        {
+            return WriteMidi(tracks.ToArray());
+        }
+        var harmony = new List<TrackChunk>();
+        var harm1 = new TrackChunk(new SequenceTrackNameEvent("HARM1"));
+        if (scenario != "missing")
+        {
+            if (scenario != "empty")
+            {
+                byte marker = useVelocityZero ? (byte) 106 : (byte) 105;
+                int startTick = scenario == "late-window-only" ? 30 : 10;
+                harm1.Events.Add(new NoteOnEvent((SevenBitNumber) marker, (SevenBitNumber) 100) { DeltaTime = startTick });
+                if (scenario != "unmatched")
+                {
+                    long length = scenario.StartsWith("zero-", StringComparison.Ordinal) ? 0 : 10;
+                    var off = (SevenBitNumber) (scenario == "mismatch" ? (byte) 106 : marker);
+                    MidiEvent end = useVelocityZero ? new NoteOnEvent(off, (SevenBitNumber) 0) :
+                        new NoteOffEvent(off, (SevenBitNumber) 0);
+                    end.DeltaTime = length;
+                    harm1.Events.Add(end);
+                }
+            }
+            harmony.Add(harm1);
+            if (scenario == "late-window-only")
+            {
+                tracks.Add(harm1);
+                return WriteMidi(tracks.ToArray());
+            }
+        }
+
+        if (scenario == "mixed")
+        {
+            harmony.Add(MakeVocalTrack("HARM2", 12, 18));
+        }
+        var (start, endTick) = scenario switch
+        {
+            "pickup" or "zero-pickup" => (5, 15),
+            "disjoint" or "mixed" or "zero-disjoint" => (40, 45),
+            _ => (12, 18),
+        };
+        harmony.Add(MakeVocalTrack("HARM3", start, endTick));
+        if (reverseTracks)
+        {
+            harmony.Reverse();
+        }
+        tracks.AddRange(harmony);
+        return WriteMidi(tracks.ToArray());
+    }
+
+    private static TrackChunk MakeVocalTrack(string name, int start, int end) => new(
+        new SequenceTrackNameEvent(name),
+        new Melanchall.DryWetMidi.Core.LyricEvent("la") { DeltaTime = start },
+        new NoteOnEvent((SevenBitNumber) 60, (SevenBitNumber) 100),
+        new NoteOffEvent((SevenBitNumber) 60, (SevenBitNumber) 0) { DeltaTime = end - start });
+
     private static readonly byte[] EmptyTrackChunk = { (byte) 'M', (byte) 'T', (byte) 'r', (byte) 'k', 0x00, 0x00, 0x00, 0x00 };
 
     private static int LastTrackChunkPosition(byte[] data)
