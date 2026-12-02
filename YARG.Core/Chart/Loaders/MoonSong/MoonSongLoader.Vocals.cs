@@ -37,11 +37,15 @@ namespace YARG.Core.Chart
 
         private VocalsTrack LoadHarmonyVocals(Instrument instrument)
         {
+            var chart = _moonSong.GetChart(MoonSong.MoonInstrument.Harmony1, MoonSong.Difficulty.Expert);
+            var phrases = chart.specialPhrases.Where(phrase => phrase.type == MoonPhrase.Type.Vocals_ScoringPhrase)
+                .ToArray();
+            var phraseStarts = GetHarmonyPhraseStarts(phrases);
             var parts = new List<VocalsPart>()
             {
-                LoadVocalsPart(MoonSong.MoonInstrument.Harmony1),
-                LoadVocalsPart(MoonSong.MoonInstrument.Harmony2),
-                LoadVocalsPart(MoonSong.MoonInstrument.Harmony3),
+                LoadVocalsPart(MoonSong.MoonInstrument.Harmony1, phraseStarts),
+                LoadVocalsPart(MoonSong.MoonInstrument.Harmony2, phraseStarts),
+                LoadVocalsPart(MoonSong.MoonInstrument.Harmony3, phraseStarts),
             };
 
             var ranges = GetRangeShifts(parts, MoonSong.MoonInstrument.Harmony1);
@@ -49,7 +53,24 @@ namespace YARG.Core.Chart
             return new(instrument, parts, ranges, anims);
         }
 
-        private VocalsPart LoadVocalsPart(MoonSong.MoonInstrument moonInstrument)
+        private static Dictionary<uint, uint> GetHarmonyPhraseStarts(MoonPhrase[] phrases)
+        {
+            var starts = new Dictionary<uint, uint>();
+            uint previousEnd = 0;
+            foreach (var phrase in phrases)
+            {
+                if (starts.ContainsKey(phrase.tick))
+                    continue;
+
+                uint end = phrase.tick + phrase.length;
+                starts.Add(phrase.tick, Math.Min(previousEnd, end));
+                previousEnd = Math.Max(previousEnd, end);
+            }
+            return starts;
+        }
+
+        private VocalsPart LoadVocalsPart(MoonSong.MoonInstrument moonInstrument,
+            Dictionary<uint, uint>? phraseStarts = null)
         {
             int harmonyPart = moonInstrument switch
             {
@@ -62,13 +83,14 @@ namespace YARG.Core.Chart
             var moonChart = _moonSong.GetChart(moonInstrument, MoonSong.Difficulty.Expert);
 
             var isHarmony = moonInstrument != MoonSong.MoonInstrument.Vocals;
-            var notePhrases = GetVocalsPhrases(moonChart, harmonyPart, false);
+            var notePhrases = GetVocalsPhrases(moonChart, harmonyPart, false, phraseStarts);
 
-            var staticLyricPhrases = GetVocalsPhrases(moonChart, harmonyPart, true);
+            var staticLyricPhrases = GetVocalsPhrases(moonChart, harmonyPart, true,
+                harmonyPart == 0 ? phraseStarts : null);
             var otherPhrases = GetPhrases(moonChart);
             var textEvents = GetTextEvents(moonChart);
             List<VocalsPhrase> mergedPhrases = new();
-            TrimOrphanPhrases(notePhrases, otherPhrases);
+            TrimOrphanPhrases(notePhrases, otherPhrases, phraseStarts);
             if (harmonyPart is 1)
             {
                 var harm3Phrases =
@@ -90,7 +112,9 @@ namespace YARG.Core.Chart
 
             return new(isHarmony, notePhrases, staticLyricPhrases, mergedPhrases, otherPhrases, textEvents);
         }
-        private List<VocalsPhrase> GetVocalsPhrases(MoonChart moonChart, int harmonyPart, bool staticLyricPhrases)
+
+        private List<VocalsPhrase> GetVocalsPhrases(MoonChart moonChart, int harmonyPart, bool staticLyricPhrases,
+            Dictionary<uint, uint>? phraseStarts = null)
         {
             var phrases = new List<VocalsPhrase>();
 
@@ -150,7 +174,8 @@ namespace YARG.Core.Chart
                     moonPhraseIndex++;
                 }
 
-                if (carriedNote != null && carriedNote.Tick + carriedNote.TotalTickLength < moonPhrase.tick)
+                uint startOfPhrase = GetEffectivePhraseStart(moonPhrase.tick, phraseStarts);
+                if (carriedNote != null && carriedNote.TotalTickEnd < startOfPhrase)
                 {
                     carriedNote = null;
                 }
@@ -168,7 +193,7 @@ namespace YARG.Core.Chart
                     moonNoteIndex++;
 
                     // Don't process notes that occur before the phrase
-                    if (moonNote.tick < moonPhrase.tick)
+                    if (moonNote.tick < startOfPhrase)
                     {
                         YargLogger.LogFormatDebug("Vocals note at {0} does not exist within a phrase!", moonNote.tick);
                         continue;
@@ -232,7 +257,7 @@ namespace YARG.Core.Chart
                         }
                     }
 
-                    if (moonNote.tick + moonNote.length > moonPhrase.tick + moonPhrase.length)
+                    if (moonNote.tick + moonNote.length > endOfPhrase)
                     {
                         carriedNote = note.ParentOrSelf;
                     }
@@ -249,7 +274,7 @@ namespace YARG.Core.Chart
                     continue;
                 }
 
-                var vocalsPhrase = CreateVocalsPhrase(moonPhrase, phraseTracker, notes, lyrics);
+                var vocalsPhrase = CreateVocalsPhrase(moonPhrase, startOfPhrase, endOfPhrase, phraseTracker, notes, lyrics);
                 phrases.Add(vocalsPhrase);
             }
 
@@ -265,48 +290,32 @@ namespace YARG.Core.Chart
         /// </summary>
         /// <param name="phrase">The phrase containing the lyrics and vocal notes.</param>
         /// <param name="isStaticLyricsPhrase">Whether this phrase is a static lyrics phrase, which decides whether to remove unpaired lyrics.</param>
-        private static void FixLyricLengths(VocalsPhrase phrase, bool isStaticLyricsPhrase)
+        private void FixLyricLengths(VocalsPhrase phrase, bool isStaticLyricsPhrase)
         {
             var matchedLyrics = new bool[phrase.Lyrics.Count];
             var unmatchedNoteCount = 0;
-            for (var i = 0; i < phrase.PhraseParentNote.ChildNotes.Count; i++)
+            foreach (var note in phrase.PhraseParentNote.ChildNotes)
             {
-                var note = phrase.PhraseParentNote.ChildNotes[i];
-                var distance = double.MaxValue;
-                int? closestLyricIndex = null;
-                for (int j = 0; j < phrase.Lyrics.Count; j++)
-                {
-                    if (matchedLyrics[j])
-                    {
-                        continue;
-                    }
-
-                    var lyric = phrase.Lyrics[j];
-                    // lyrics *should* be ordered by tick, but once we find a lyric with a tick greater than the last distance, we can break
-                    var newDistance = Math.Abs(note.Tick - lyric.Tick);
-                    if (newDistance < distance)
-                    {
-                        distance = newDistance;
-                        closestLyricIndex = j;
-                    }
-                    else
-                    {
-                        break;
-                    }
-                }
-                if (closestLyricIndex is not null)
-                {
-                    var closestLyric = phrase.Lyrics[closestLyricIndex.Value];
-                    matchedLyrics[closestLyricIndex.Value] = true;
-                    closestLyric.TimeLength = note.TotalTimeEnd - note.Time;
-                    closestLyric.TickLength = note.TotalTickEnd - note.Tick;
-                }
-                else
+                if (!TryMatchClosestLyric(note, phrase.Lyrics, matchedLyrics))
                 {
                     unmatchedNoteCount++;
                 }
-            }
 
+                if (!_matchSlideChildrenByExactTick)
+                {
+                    continue;
+                }
+
+                // A pitch-slide chain (e.g. UltraStar's "n~"/"eed") is flattened one level deep
+                // under its lead note (see GetVocalsPhrases); each child still carries its own
+                // lyric event, but only at its own tick. A bare '~' hold has no lyric there, so
+                // it must claim nothing rather than steal the next syllable's lyric by distance.
+                // That's expected, so it doesn't count as unmatched.
+                foreach (var slideChild in note.ChildNotes)
+                {
+                    MatchExactTickLyric(slideChild, phrase.Lyrics, matchedLyrics);
+                }
+            }
             if (unmatchedNoteCount > 0)
             {
                 YargLogger.LogFormatInfo(
@@ -338,6 +347,62 @@ namespace YARG.Core.Chart
 
                 phrase.Lyrics.RemoveRange(kept, phrase.Lyrics.Count - kept);
             }
+        }
+
+        // Claims the nearest not-yet-matched lyric by tick distance, assuming lyrics are
+        // ordered by tick: once distance starts increasing, every later lyric is farther still.
+        private static bool TryMatchClosestLyric(VocalNote note, List<LyricEvent> lyrics, bool[] matchedLyrics)
+        {
+            double distance = double.MaxValue;
+            int? closestLyricIndex = null;
+            for (int j = 0; j < lyrics.Count; j++)
+            {
+                if (matchedLyrics[j])
+                {
+                    continue;
+                }
+
+                double newDistance = Math.Abs(note.Tick - lyrics[j].Tick);
+                if (newDistance < distance)
+                {
+                    distance = newDistance;
+                    closestLyricIndex = j;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            if (closestLyricIndex is null)
+            {
+                return false;
+            }
+
+            ClaimLyric(note, lyrics, matchedLyrics, closestLyricIndex.Value);
+            return true;
+        }
+
+        // Claims a not-yet-matched lyric only at the note's own tick -- used for UltraStar
+        // slide children, which must not steal a later syllable's lyric by closest distance.
+        private static void MatchExactTickLyric(VocalNote note, List<LyricEvent> lyrics, bool[] matchedLyrics)
+        {
+            for (int j = 0; j < lyrics.Count; j++)
+            {
+                if (!matchedLyrics[j] && lyrics[j].Tick == note.Tick)
+                {
+                    ClaimLyric(note, lyrics, matchedLyrics, j);
+                    return;
+                }
+            }
+        }
+
+        private static void ClaimLyric(VocalNote note, List<LyricEvent> lyrics, bool[] matchedLyrics, int index)
+        {
+            var lyric = lyrics[index];
+            matchedLyrics[index] = true;
+            lyric.TimeLength = note.TotalTimeEnd - note.Time;
+            lyric.TickLength = note.TotalTickEnd - note.Tick;
         }
 
         private readonly struct LyricWord
@@ -773,27 +838,21 @@ namespace YARG.Core.Chart
                 lyricsSubset);
         }
 
-        private void TrimOrphanPhrases(List<VocalsPhrase> vocalPhrases, List<Phrase> otherPhrases)
+        private static uint GetEffectivePhraseStart(uint authoredStart, Dictionary<uint, uint>? phraseStarts)
         {
-            int vocalPhraseIndex = 0;
+            return phraseStarts != null && phraseStarts.TryGetValue(authoredStart, out uint start)
+                ? start : authoredStart;
+        }
 
-            foreach (var otherPhrase in otherPhrases.ToList())
-            {
-                while (vocalPhraseIndex < vocalPhrases.Count
-                    && vocalPhrases[vocalPhraseIndex].Tick < otherPhrase.Tick)
-                {
-                    vocalPhraseIndex++;
-                }
-
-                if (vocalPhraseIndex >= vocalPhrases.Count
-                    || vocalPhrases[vocalPhraseIndex].Tick > otherPhrase.Tick)
-                {
-                    // No match found.
-                    otherPhrases.Remove(otherPhrase);
-                }
-
-                // Otherwise, match found. Keep the other phrase.
-            }
+        private static void TrimOrphanPhrases(List<VocalsPhrase> vocalPhrases, List<Phrase> otherPhrases,
+            Dictionary<uint, uint>? phraseStarts)
+        {
+            // Match markers at their authored ticks even if the scoring window starts earlier.
+            var scoringStarts = new HashSet<uint>(vocalPhrases.Select(phrase => phrase.Tick));
+            if (phraseStarts != null)
+                scoringStarts = new HashSet<uint>(phraseStarts.Where(pair => scoringStarts.Contains(pair.Value))
+                    .Select(pair => pair.Key));
+            otherPhrases.RemoveAll(phrase => !scoringStarts.Contains(phrase.Tick));
         }
 
         private void ProcessLyric(List<LyricEvent> lyrics, ReadOnlySpan<char> lyric, uint lyricTick, bool isCensorable,
@@ -998,13 +1057,12 @@ namespace YARG.Core.Chart
             return flags;
         }
 
-        private VocalsPhrase CreateVocalsPhrase(MoonPhrase moonPhrase, Dictionary<MoonPhrase.Type, MoonPhrase?> phrasetracker,
-            List<VocalNote> notes, List<LyricEvent> lyrics)
+        private VocalsPhrase CreateVocalsPhrase(MoonPhrase moonPhrase, uint tick, uint endTick,
+            Dictionary<MoonPhrase.Type, MoonPhrase?> phrasetracker, List<VocalNote> notes, List<LyricEvent> lyrics)
         {
-            double time = _moonSong.TickToTime(moonPhrase.tick);
-            double timeLength = GetLengthInTime(moonPhrase);
-            uint tick = moonPhrase.tick;
-            uint tickLength = moonPhrase.length;
+            double time = _moonSong.TickToTime(tick);
+            uint tickLength = endTick - tick;
+            double timeLength = GetLengthInTime(time, tick, tickLength);
 
             var phraseFlags = GetVocalsPhraseFlags(moonPhrase, phrasetracker);
             var isPercussionPhrase = IsPhrasePercussion(notes);

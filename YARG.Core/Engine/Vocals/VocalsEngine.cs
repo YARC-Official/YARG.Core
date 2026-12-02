@@ -85,26 +85,12 @@ namespace YARG.Core.Engine.Vocals
         public void BuildCountdownsFromSelectedPart()
         {
             // Vocals selected, build countdowns from solo vocals line only
-            GetWaitCountdowns(Notes);
+            WaitCountdowns = VocalsCountdownNotes.Build(Notes, SyncTrack, Codas);
         }
 
         public void BuildCountdownsFromAllParts(List<VocalsPart> allParts)
         {
-            // Get notes from all available vocals parts
-            var allNotes = new List<VocalNote>();
-
-            for (int p = 0; p < allParts.Count; p++)
-            {
-                allNotes.AddRange(allParts[p].CloneAsInstrumentDifficulty().Notes);
-            }
-
-            if (allParts.Count > 1)
-            {
-                // Sort combined list by Note time
-                allNotes.Sort((a, b) => (int) (a.Tick - b.Tick));
-            }
-
-            GetWaitCountdowns(allNotes);
+            WaitCountdowns = VocalsCountdownNotes.BuildFromParts(allParts, SyncTrack, Codas);
         }
 
         protected override void GenerateQueuedUpdates(double nextTime)
@@ -129,6 +115,11 @@ namespace YARG.Core.Engine.Vocals
 
         protected override void HitNote(VocalNote note)
         {
+            HitNote(note, null);
+        }
+
+        protected void HitNote(VocalNote note, uint? phraseTicks)
+        {
             note.SetHitState(true, false);
 
             if (note.IsPercussion)
@@ -148,7 +139,7 @@ namespace YARG.Core.Engine.Vocals
 
                 // If there aren't any ticks in the phrase, then don't add
                 // any score or update the multiplier.
-                var ticks = GetTicksInPhrase(note);
+                var ticks = phraseTicks ?? GetTicksInPhrase(note);
                 if (ticks != 0)
                 {
                     IncrementCombo();
@@ -341,20 +332,23 @@ namespace YARG.Core.Engine.Vocals
             }
         }
 
-        protected sealed override (int baseScore, int noteScore) CalculateChartScores()
+        protected sealed override (int baseScore, int noteScore) CalculateChartScores() =>
+            CalculateVocalChartScores(i => Notes[i].ChildNotes.Count > 0);
+
+        protected (int baseScore, int noteScore) CalculateVocalChartScores(Func<int, bool> hasVocalContent)
         {
             double baseScore = 0;
             double noteScore = 0;
             int combo = 0;
             int multiplier;
-            foreach (var note in Notes)
+            for (int i = 0; i < Notes.Count; i++)
             {
-                if (note.ChildNotes.Count == 0)
+                if (!hasVocalContent(i))
                 {
                     continue;
-                };
+                }
                 multiplier = Math.Min(combo + 1, BaseParameters.MaxMultiplier);
-                if (note.IsPercussionPhrase)
+                if (Notes[i].IsPercussionPhrase)
                 {
                     // Intentionally not counting percussion notes for base score so they don't affect star calculations
                     // baseScore += POINTS_PER_PERCUSSION * note.ChildNotes.Count * multiplier;

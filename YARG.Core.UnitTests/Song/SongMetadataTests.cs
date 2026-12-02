@@ -203,6 +203,29 @@ public class SongMetadataTests
         }
     }
 
+    [Test]
+    public void CreateFromIni_KeepsVideoLoopZeroApartFromMissing()
+    {
+        var loopOff = CreateMetadataFromSongIni(
+            """
+            [song]
+            video_loop = 0
+            """
+        );
+        var loopMissing = CreateMetadataFromSongIni(
+            """
+            [song]
+            name = Test Name
+            """
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(loopOff.VideoLoop, Is.False);
+            Assert.That(loopMissing.VideoLoop, Is.Null);
+        }
+    }
+
     private static SongMetadata CreateMetadataFromSongIni(string iniContents)
     {
         var modifiers = ReadSongIni(iniContents);
