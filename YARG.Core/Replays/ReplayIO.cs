@@ -34,12 +34,17 @@ namespace YARG.Core.Replays
         /// DATA_MIN - The lowest version where a replay can be loaded and played back. <br/>
         /// CURRENT - The current version of the replay format. Increase whenever new metadata is added to the replay format. <br/>
         /// </summary>
+        /// <remarks>
+        /// When increasing the replay version, update the "Menu.History.ReplayVersions" localization keys
+        /// (replay-engine pairs) to accurately reflect the game versions displayed in the history menu.
+        /// </remarks>
         public static readonly (int OLD_MIN, int METADATA_MIN, int DATA_MIN, int CURRENT) REPLAY_VERSIONS = (4, 6, 9, 19);
         /// <remarks>
         /// Increase this whenever the engine is functionally changed in any way,
         /// to where a replay may no longer simulate accurately what was originally performed.
+        /// Also update the replay-engine pairs in the "Menu.History.ReplayVersions" localization keys.
         /// </remarks>
-        private const int ENGINE_VERSION = 6;
+        public const int ENGINE_VERSION = 7;
 
         public static (ReplayReadResult Result, ReplayInfo Info, ReplayData Data) TryDeserialize(string path, ReplayReadOptions replayOptions)
         {
