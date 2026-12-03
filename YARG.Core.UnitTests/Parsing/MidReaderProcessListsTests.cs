@@ -174,9 +174,28 @@ public class MidReaderProcessListsTests
     }
 
     [Test]
-    public void ReadMidi_KeepsANoteHeldFromOneTomMarkerIntoTheNextATom()
+    public void ReadMidi_ReadsEachDifficultysNoteBeforeATomMarkerByItsOwnLength()
     {
-        var note = ReadYellowNotesWithTomMarkerAt192(Note(96, 192, 110), Note(189, 200, 98)).Single();
+        var hardYellow = MidIOHelper.DRUMS_DIFF_START_LOOKUP[Difficulty.Hard] + 2;
+        var midi = MakeMidi(MakeTrack(MidIOHelper.DRUMS_TRACK,
+            Note(192, 384, 110), Note(189, 200, 98), Note(189, 192, hardYellow)));
+
+        var song = MidReader.ReadMidi(midi);
+
+        using (Assert.EnterMultipleScope())
+        {
+            AssertDoesNotHaveFlag(song.GetChart(MoonInstrument.Drums, Difficulty.Expert).notes.Single(),
+                Flags.ProDrums_Cymbal);
+            AssertHasFlag(song.GetChart(MoonInstrument.Drums, Difficulty.Hard).notes.Single(), Flags.ProDrums_Cymbal);
+        }
+    }
+
+    // The note is under a first marker, which ends as the second starts, or after the second ends
+    [TestCase(192)]
+    [TestCase(480)]
+    public void ReadMidi_KeepsANoteHeldFromOneTomMarkerIntoTheNextATom(long firstMarkerEndTick)
+    {
+        var note = ReadYellowNotesWithTomMarkerAt192(Note(96, firstMarkerEndTick, 110), Note(189, 200, 98)).Single();
 
         AssertDoesNotHaveFlag(note, Flags.ProDrums_Cymbal);
     }
