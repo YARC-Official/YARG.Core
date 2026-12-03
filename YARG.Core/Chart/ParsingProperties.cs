@@ -114,17 +114,6 @@ namespace YARG.Core.Chart
         public long NoteSnapThreshold;
 
         /// <summary>
-        /// How many ticks before its start a .mid marker that toggles a note flag, such as a tom marker,
-        /// also covers notes.
-        /// </summary>
-        /// <remarks>
-        /// Rock Band covers a note whose note-off falls within the marker, which a note that starts just before
-        /// the marker can have.<br/>
-        /// Defaults to 10 in CON files, and 0 in other charts.
-        /// </remarks>
-        public long MarkerLookback;
-
-        /// <summary>
         /// The MIDI note to use for Star Power phrases in .mid charts.
         /// </summary>
         /// <remarks>

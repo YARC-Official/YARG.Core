@@ -131,6 +131,56 @@ public class MidReaderProcessListsTests
         }
     }
 
+    // The Expert yellow notes, with a yellow tom marker from tick 192 to 384
+    private static List<MoonNote> ReadYellowNotesWithTomMarkerAt192(params object[] eventItems)
+    {
+        var midi = MakeMidi(MakeTrack(MidIOHelper.DRUMS_TRACK,
+            new object[] { Note(192, 384, 110) }.Concat(eventItems).ToArray()));
+
+        return MidReader.ReadMidi(midi).GetChart(MoonInstrument.Drums, Difficulty.Expert).notes;
+    }
+
+    [TestCase(191)]
+    [TestCase(183)]
+    public void ReadMidi_ReadsANoteHeldIntoATomMarkerAsATomIfItStartedFewerThan10TicksBefore(long startTick)
+    {
+        // Held to tick 200, a sustain the cutoff still cuts
+        var note = ReadYellowNotesWithTomMarkerAt192(Note(startTick, 200, 98)).Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            AssertDoesNotHaveFlag(note, Flags.ProDrums_Cymbal);
+            Assert.That(note.length, Is.EqualTo(0));
+        }
+    }
+
+    [TestCase(182, 200)]
+    [TestCase(189, 191)]
+    [TestCase(189, 192)]
+    public void ReadMidi_ReadsANoteBeforeATomMarkerAsACymbalIfItStartedEarlierOrEndsByTheMarker(long startTick,
+        long endTick)
+    {
+        var note = ReadYellowNotesWithTomMarkerAt192(Note(startTick, endTick, 98)).Single();
+
+        AssertHasFlag(note, Flags.ProDrums_Cymbal);
+    }
+
+    [Test]
+    public void ReadMidi_ReadsANoteThatStartsDuringATomMarkerAsATom()
+    {
+        var note = ReadYellowNotesWithTomMarkerAt192(Note(300, 310, 98)).Single();
+
+        AssertDoesNotHaveFlag(note, Flags.ProDrums_Cymbal);
+    }
+
+    [Test]
+    public void ReadMidi_KeepsANoteHeldFromOneTomMarkerIntoTheNextATom()
+    {
+        var note = ReadYellowNotesWithTomMarkerAt192(Note(96, 192, 110), Note(189, 200, 98)).Single();
+
+        AssertDoesNotHaveFlag(note, Flags.ProDrums_Cymbal);
+    }
+
     // Pro drums by the tom marker over the yellow note at tick 0, and the given events, of which the test looks at
     // tick 192
     private static List<MoonNote> ReadProDrumsTick192(DrumsType drumsType, params object[] eventItems)
