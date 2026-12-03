@@ -538,7 +538,8 @@ namespace MoonscraperChartEditor.Song.IO
         // held, as Rock Band reads a tick's note-offs before its note-ons. Held means by the note-off as written,
         // before the sustain cutoff, so this reads the end ticks ProcessNoteOnEventAsDrumNote kept.
         // It runs after every marker has toggled the notes it covers, and clears the flag rather than toggle it, so a
-        // note that one marker covers and that's held into the next stays a tom, as in Rock Band.
+        // note that one marker covers and that's held into the next stays a tom, as in Rock Band. A held note also
+        // makes the drums pro, as a note that a marker covers does.
         private static void ApplyTomMarkerHeldNotes(ref EventProcessParams processParams)
         {
             if (processParams.tomMarkerStarts is null || processParams.drumNoteWrittenEnds is null)
@@ -566,6 +567,7 @@ namespace MoonscraperChartEditor.Song.IO
                             writtenEnd > startTick)
                         {
                             note.flags &= ~MoonNote.Flags.ProDrums_Cymbal;
+                            processParams.tomMarker = true;
                         }
                     }
                 }
@@ -576,7 +578,8 @@ namespace MoonscraperChartEditor.Song.IO
         // tick has a 99. Runs before DisambiguateDrumsType, after the tom markers have set the cymbal flags.
         private static void ResolveProDrumsGreenNotes(ref EventProcessParams processParams)
         {
-            // A tom marker that covers a note makes the drums pro, unless they were given as five lane
+            // A tom marker that covers a note, or has one held into it, makes the drums pro, unless they were given as
+            // five lane
             if (processParams.settings.DrumsType is DrumsType.FiveLane || !processParams.tomMarker)
                 return;
 
