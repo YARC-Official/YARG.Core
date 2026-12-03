@@ -114,6 +114,11 @@ namespace MoonscraperChartEditor.Song.IO
             public List<EventProcessFn> sysexProcessList;
             public IReadOnlyList<EventProcessFn> postProcessList;
 
+            // The start tick and pad of each drums tom marker, and the end tick of each drum note as written, before
+            // the sustain cutoff, for the notes held into a tom marker (ApplyTomMarkerHeldNotes)
+            public List<(uint startTick, int pad)> tomMarkerStarts;
+            public Dictionary<(MoonSong.Difficulty difficulty, uint tick, int pad), uint> drumNoteWrittenEnds;
+
             // Whether a drums tom marker covers a note, which makes the drums pro
             public bool tomMarker;
         }
@@ -952,7 +957,7 @@ namespace MoonscraperChartEditor.Song.IO
             }
         }
 
-        private static void ProcessNoteOnEventAsFlagToggle(ref EventProcessParams eventProcessParams, MoonNote.Flags flags, int individualNoteSpecifier, bool applyMarkerLookback = true)
+        private static void ProcessNoteOnEventAsFlagToggle(ref EventProcessParams eventProcessParams, MoonNote.Flags flags, int individualNoteSpecifier)
         {
             var timedEvent = eventProcessParams.timedEvent;
             uint startTick = (uint)timedEvent.startTick;
@@ -964,14 +969,13 @@ namespace MoonscraperChartEditor.Song.IO
             // Delay the actual processing once all the notes are actually in
             eventProcessParams.forcingProcessList.Add((ref EventProcessParams processParams) =>
             {
-                ProcessNoteOnEventAsFlagTogglePostDelay(ref processParams, startTick, endTick, flags, individualNoteSpecifier, applyMarkerLookback);
+                ProcessNoteOnEventAsFlagTogglePostDelay(ref processParams, startTick, endTick, flags, individualNoteSpecifier);
             });
         }
 
         private static void ProcessNoteOnEventAsTomMarker(ref EventProcessParams eventProcessParams, int pad)
         {
-            // Notes before a tom marker are read by ProcessTomMarkerHeldNotes, not by the marker lookback
-            ProcessNoteOnEventAsFlagToggle(ref eventProcessParams, MoonNote.Flags.ProDrums_Cymbal, pad, applyMarkerLookback: false);
+            ProcessNoteOnEventAsFlagToggle(ref eventProcessParams, MoonNote.Flags.ProDrums_Cymbal, pad);
 
             var timedEvent = eventProcessParams.timedEvent;
             uint startTick = (uint)timedEvent.startTick;
@@ -980,10 +984,8 @@ namespace MoonscraperChartEditor.Song.IO
             if (endTick > startTick)
                 --endTick;
 
-            eventProcessParams.forcingProcessList.Add((ref EventProcessParams processParams) =>
-            {
-                ProcessTomMarkerHeldNotes(ref processParams, startTick, pad);
-            });
+            // For the notes held into the marker, which ApplyTomMarkerHeldNotes reads once every marker is applied
+            (eventProcessParams.tomMarkerStarts ??= new()).Add((startTick, pad));
 
             // A marker that covers a note of any difficulty, kicks included, makes the drums pro.
             // Delay the check until all the notes are in.
@@ -1002,45 +1004,32 @@ namespace MoonscraperChartEditor.Song.IO
             });
         }
 
-        // As in Rock Band (SongParser::CheckDrumCymbalMarker), a tom marker also makes a tom of a note on its pad
-        // that started fewer than TOM_MARKER_HELD_NOTE_TICKS before it and is still held when it starts, in any
-        // .mid at any resolution. A note that ends on the marker's start tick isn't held, as Rock Band reads a tick's
-        // note-offs before its note-ons. This needs the note's length as written, so drum notes keep it until
-        // CutDrumSustains.
-        private static void ProcessTomMarkerHeldNotes(ref EventProcessParams eventProcessParams, uint startTick, int pad)
+        // A drum note's sustain is cut as other notes' are, but whether it's held into a tom marker depends on its
+        // note-off as written, so keep its end tick for ApplyTomMarkerHeldNotes
+        private static void ProcessNoteOnEventAsDrumNote(ref EventProcessParams eventProcessParams, MoonSong.Difficulty diff,
+            int pad, MoonNote.Flags defaultFlags)
         {
-            // Rock Band leaves a note at tick 0 a cymbal
-            uint lookbackStart = startTick > TOM_MARKER_HELD_NOTE_TICKS
-                ? startTick - (TOM_MARKER_HELD_NOTE_TICKS - 1)
-                : 1;
-            if (lookbackStart >= startTick)
-                return;
+            var timedEvent = eventProcessParams.timedEvent;
+            var key = (diff, (uint)timedEvent.startTick, pad);
+            uint writtenEnd = (uint)timedEvent.endTick;
+            var writtenEnds = eventProcessParams.drumNoteWrittenEnds ??= new();
+            // Of two notes of one pad on a tick, which become one note, the later note-off counts
+            if (!writtenEnds.TryGetValue(key, out uint otherEnd) || writtenEnd > otherEnd)
+                writtenEnds[key] = writtenEnd;
 
-            foreach (var difficulty in EnumExtensions<MoonSong.Difficulty>.Values)
-            {
-                var chart = eventProcessParams.song.GetChart(eventProcessParams.instrument, difficulty);
-                MoonObjectHelper.GetRange(chart.notes, lookbackStart, startTick - 1, out int index, out int length);
-                for (int i = index; i < index + length; ++i)
-                {
-                    var note = chart.notes[i];
-                    if (note.rawNote == pad && note.tick + note.length > startTick)
-                    {
-                        // Clear the flag rather than toggle it, so a note that an earlier marker
-                        // already made a tom stays one, as in Rock Band
-                        note.flags &= ~MoonNote.Flags.ProDrums_Cymbal;
-                    }
-                }
-            }
+            ProcessNoteOnEventAsNote(ref eventProcessParams, diff, pad, defaultFlags);
         }
 
-        private static void ProcessNoteOnEventAsFlagTogglePostDelay(ref EventProcessParams eventProcessParams, uint startTick, uint endTick, MoonNote.Flags flags, int individualNoteSpecifier, bool applyMarkerLookback)   // individualNoteSpecifier as -1 to apply to the whole chord
+        private static void ProcessNoteOnEventAsFlagTogglePostDelay(ref EventProcessParams eventProcessParams, uint startTick, uint endTick, MoonNote.Flags flags, int individualNoteSpecifier)   // individualNoteSpecifier as -1 to apply to the whole chord
         {
             var song = eventProcessParams.song;
             var instrument = eventProcessParams.instrument;
 
             // Extend the lookup window backward to catch notes whose note-off would have overlapped
-            // the marker start before note lengths were zeroed out during parsing.
-            uint markerLookback = applyMarkerLookback ? (uint)eventProcessParams.settings.MarkerLookback : 0;
+            // the marker start before note lengths were zeroed out during parsing. A tom marker, the only marker
+            // that toggles the cymbal flag, reads the notes before it by Rock Band's rule instead
+            // (ApplyTomMarkerHeldNotes).
+            uint markerLookback = flags != MoonNote.Flags.ProDrums_Cymbal ? (uint)eventProcessParams.settings.MarkerLookback : 0;
             uint lookbackStart = markerLookback > 0 && startTick >= markerLookback
                 ? startTick - markerLookback
                 : startTick;

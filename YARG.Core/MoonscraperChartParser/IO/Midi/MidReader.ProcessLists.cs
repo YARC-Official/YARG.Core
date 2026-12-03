@@ -200,7 +200,7 @@ namespace MoonscraperChartEditor.Song.IO
 
         private static readonly List<EventProcessFn> DrumsPostProcessList = new()
         {
-            CutDrumSustains,
+            ApplyTomMarkerHeldNotes,
             ResolveProDrumsGreenNotes,
             DisambiguateDrumsType,
             ReplaceDrumFillDuringCoda,
@@ -532,18 +532,42 @@ namespace MoonscraperChartEditor.Song.IO
             return codaRanges;
         }
 
-        // Drum notes are read with their length as written, which the tom markers need to tell whether a note
-        // is still held when a marker starts (ProcessTomMarkerHeldNotes). Once they're applied, cut the sustains
-        // up to the cutoff, as ProcessNoteOnEventAsNote does for other instruments.
-        private static void CutDrumSustains(ref EventProcessParams processParams)
+        // As in Rock Band (SongParser::CheckDrumCymbalMarker), a tom marker also makes a tom of a note on its pad
+        // that started fewer than TOM_MARKER_HELD_NOTE_TICKS before it and is still held when it starts, in any
+        // .mid at any resolution, each difficulty by its own note. A note that ends on the marker's start tick isn't
+        // held, as Rock Band reads a tick's note-offs before its note-ons. Held means by the note-off as written,
+        // before the sustain cutoff, so this reads the end ticks ProcessNoteOnEventAsDrumNote kept.
+        // It runs after every marker has toggled the notes it covers, and clears the flag rather than toggle it, so a
+        // note that one marker covers and that's held into the next stays a tom, as in Rock Band.
+        private static void ApplyTomMarkerHeldNotes(ref EventProcessParams processParams)
         {
-            long cutoff = processParams.settings.SustainCutoffThreshold;
-            foreach (var difficulty in EnumExtensions<MoonSong.Difficulty>.Values)
+            if (processParams.tomMarkerStarts is null || processParams.drumNoteWrittenEnds is null)
+                return;
+
+            foreach (var (startTick, pad) in processParams.tomMarkerStarts)
             {
-                foreach (var note in processParams.song.GetChart(processParams.instrument, difficulty).notes)
+                if (startTick <= 1)
+                    continue;
+
+                // Rock Band leaves a note at tick 0 a cymbal
+                uint lookbackStart = startTick > TOM_MARKER_HELD_NOTE_TICKS
+                    ? startTick - (TOM_MARKER_HELD_NOTE_TICKS - 1)
+                    : 1;
+
+                foreach (var difficulty in EnumExtensions<MoonSong.Difficulty>.Values)
                 {
-                    if (note.length <= cutoff)
-                        note.length = 0;
+                    var chart = processParams.song.GetChart(processParams.instrument, difficulty);
+                    MoonObjectHelper.GetRange(chart.notes, lookbackStart, startTick - 1, out int index, out int length);
+                    for (int i = index; i < index + length; ++i)
+                    {
+                        var note = chart.notes[i];
+                        if (note.rawNote == pad &&
+                            processParams.drumNoteWrittenEnds.TryGetValue((difficulty, note.tick, pad), out uint writtenEnd) &&
+                            writtenEnd > startTick)
+                        {
+                            note.flags &= ~MoonNote.Flags.ProDrums_Cymbal;
+                        }
+                    }
                 }
             }
         }
@@ -1099,8 +1123,6 @@ namespace MoonscraperChartEditor.Song.IO
                         var defaultFlags = MoonNote.Flags.None;
                         DrumPadDefaultFlags.TryGetValue(pad, out defaultFlags);
 
-                        // Drum notes keep their length as written until the tom markers are applied,
-                        // and CutDrumSustains cuts it after
                         if (enableVelocity && pad != MoonNote.DrumPad.Kick)
                         {
                             processFnDict.Add(key, (ref EventProcessParams eventProcessParams) =>
@@ -1125,14 +1147,14 @@ namespace MoonscraperChartEditor.Song.IO
                                         break;
                                 }
 
-                                ProcessNoteOnEventAsNote(ref eventProcessParams, difficulty, fret, flags, sustainCutoff: false);
+                                ProcessNoteOnEventAsDrumNote(ref eventProcessParams, difficulty, fret, flags);
                             });
                         }
                         else
                         {
                             processFnDict.Add(key, (ref EventProcessParams eventProcessParams) =>
                             {
-                                ProcessNoteOnEventAsNote(ref eventProcessParams, difficulty, fret, defaultFlags, sustainCutoff: false);
+                                ProcessNoteOnEventAsDrumNote(ref eventProcessParams, difficulty, fret, defaultFlags);
                             });
                         }
 
@@ -1140,8 +1162,7 @@ namespace MoonscraperChartEditor.Song.IO
                         if (pad == MoonNote.DrumPad.Kick)
                         {
                             processFnDict.Add(key - 1, (ref EventProcessParams eventProcessParams) => {
-                                ProcessNoteOnEventAsNote(ref eventProcessParams, difficulty, fret, MoonNote.Flags.InstrumentPlus,
-                                    sustainCutoff: false);
+                                ProcessNoteOnEventAsNote(ref eventProcessParams, difficulty, fret, MoonNote.Flags.InstrumentPlus);
                             });
                         }
                     }
