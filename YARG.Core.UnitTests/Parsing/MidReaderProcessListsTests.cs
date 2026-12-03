@@ -181,6 +181,57 @@ public class MidReaderProcessListsTests
         AssertDoesNotHaveFlag(note, Flags.ProDrums_Cymbal);
     }
 
+    // The vocal notes, with a censorship marker from tick 192 to 202
+    private static List<MoonNote> ReadVocalNotesWithCensorshipMarkerAt192(long markerLookback, long noteStartTick)
+    {
+        var settings = ParseSettings.Default_Midi;
+        settings.MarkerLookback = markerLookback;
+        var midi = MakeMidi(MakeTrack(MidIOHelper.VOCALS_TRACK,
+            Text(0, $"[{MidIOHelper.CENSORSHIP_MARKERS_TEXT}]"),
+            Note(noteStartTick, noteStartTick + 2, 60),
+            Note(192, 202, MidIOHelper.VOCAL_CENSORSHIP)));
+
+        return MidReader.ReadMidi(ref settings, midi).GetChart(MoonInstrument.Vocals, Difficulty.Expert).notes;
+    }
+
+    [Test]
+    public void ReadMidi_CensorsAVocalNoteJustBeforeAMarkerByTheMarkerLookback()
+    {
+        var note = ReadVocalNotesWithCensorshipMarkerAt192(10, 187).Single();
+
+        AssertHasFlag(note, Flags.Vocals_Censorship);
+    }
+
+    [TestCase(10, 181)]
+    [TestCase(0, 187)]
+    public void ReadMidi_DoesNotCensorAVocalNoteBeforeAMarkerBeyondTheMarkerLookback(long markerLookback,
+        long noteStartTick)
+    {
+        var note = ReadVocalNotesWithCensorshipMarkerAt192(markerLookback, noteStartTick).Single();
+
+        AssertDoesNotHaveFlag(note, Flags.Vocals_Censorship);
+    }
+
+    // Held into the marker and started fewer than 10 ticks before it, a note is a tom. Otherwise it's a cymbal
+    [TestCase(187, 200, false)]
+    [TestCase(182, 200, true)]
+    [TestCase(189, 192, true)]
+    public void ReadMidi_ReadsNotesBeforeATomMarkerByRockBandsRuleWhateverTheMarkerLookback(long startTick,
+        long endTick, bool isCymbal)
+    {
+        var settings = ParseSettings.Default_Midi;
+        settings.MarkerLookback = 10;
+        var midi = MakeMidi(MakeTrack(MidIOHelper.DRUMS_TRACK,
+            Note(192, 384, 110), Note(startTick, endTick, 98)));
+
+        var note = MidReader.ReadMidi(ref settings, midi).GetChart(MoonInstrument.Drums, Difficulty.Expert).notes.Single();
+
+        if (isCymbal)
+            AssertHasFlag(note, Flags.ProDrums_Cymbal);
+        else
+            AssertDoesNotHaveFlag(note, Flags.ProDrums_Cymbal);
+    }
+
     // Pro drums by the tom marker over the yellow note at tick 0, and the given events, of which the test looks at
     // tick 192
     private static List<MoonNote> ReadProDrumsTick192(DrumsType drumsType, params object[] eventItems)
