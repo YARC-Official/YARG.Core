@@ -19,6 +19,9 @@ namespace MoonscraperChartEditor.Song.IO
     {
         private const int SOLO_END_CORRECTION_OFFSET = -1;
 
+        // A drum note held into a tom marker is a tom if it started fewer than this many ticks before the marker
+        private const uint TOM_MARKER_HELD_NOTE_TICKS = 10;
+
         // true == override existing track, false == discard if already exists
         private static readonly Dictionary<string, bool> TrackOverrides = new()
         {
@@ -976,6 +979,11 @@ namespace MoonscraperChartEditor.Song.IO
             if (endTick > startTick)
                 --endTick;
 
+            eventProcessParams.forcingProcessList.Add((ref EventProcessParams processParams) =>
+            {
+                ProcessTomMarkerHeldNotes(ref processParams, startTick, pad);
+            });
+
             // A marker that covers a note of any difficulty, kicks included, makes the drums pro.
             // Delay the check until all the notes are in.
             eventProcessParams.forcingProcessList.Add((ref EventProcessParams processParams) =>
@@ -993,23 +1001,47 @@ namespace MoonscraperChartEditor.Song.IO
             });
         }
 
+        // As in Rock Band (SongParser::CheckDrumCymbalMarker), a tom marker also makes a tom of a note on its pad
+        // that started fewer than TOM_MARKER_HELD_NOTE_TICKS before it and is still held when it starts, in any
+        // .mid at any resolution. A note that ends on the marker's start tick isn't held, as Rock Band reads a tick's
+        // note-offs before its note-ons. This needs the note's length as written, so drum notes keep it until
+        // CutDrumSustains.
+        private static void ProcessTomMarkerHeldNotes(ref EventProcessParams eventProcessParams, uint startTick, int pad)
+        {
+            // Rock Band leaves a note at tick 0 a cymbal
+            uint lookbackStart = startTick > TOM_MARKER_HELD_NOTE_TICKS
+                ? startTick - (TOM_MARKER_HELD_NOTE_TICKS - 1)
+                : 1;
+            if (lookbackStart >= startTick)
+                return;
+
+            foreach (var difficulty in EnumExtensions<MoonSong.Difficulty>.Values)
+            {
+                var chart = eventProcessParams.song.GetChart(eventProcessParams.instrument, difficulty);
+                MoonObjectHelper.GetRange(chart.notes, lookbackStart, startTick - 1, out int index, out int length);
+                for (int i = index; i < index + length; ++i)
+                {
+                    var note = chart.notes[i];
+                    if (note.rawNote == pad && note.tick + note.length > startTick)
+                    {
+                        // Clear the flag rather than toggle it, so a note that an earlier marker
+                        // already made a tom stays one, as in Rock Band
+                        note.flags &= ~MoonNote.Flags.ProDrums_Cymbal;
+                    }
+                }
+            }
+        }
+
         private static void ProcessNoteOnEventAsFlagTogglePostDelay(ref EventProcessParams eventProcessParams, uint startTick, uint endTick, MoonNote.Flags flags, int individualNoteSpecifier)   // individualNoteSpecifier as -1 to apply to the whole chord
         {
             var song = eventProcessParams.song;
             var instrument = eventProcessParams.instrument;
 
-            // Extend the lookup window backward to catch notes whose note-off would have overlapped
-            // the marker start before note lengths were zeroed out during parsing.
-            uint markerLookback = (uint)eventProcessParams.settings.MarkerLookback;
-            uint lookbackStart = markerLookback > 0 && startTick >= markerLookback
-                ? startTick - markerLookback
-                : startTick;
-
             foreach (var difficulty in EnumExtensions<MoonSong.Difficulty>.Values)
             {
                 var chart = song.GetChart(instrument, difficulty);
 
-                MoonObjectHelper.GetRange(chart.notes, lookbackStart, endTick, out int index, out int length);
+                MoonObjectHelper.GetRange(chart.notes, startTick, endTick, out int index, out int length);
 
                 for (int i = index; i < index + length; ++i)
                 {

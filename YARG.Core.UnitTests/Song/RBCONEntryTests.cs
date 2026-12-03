@@ -205,11 +205,41 @@ public class RBCONEntryTests
             var (con, songFolder) = LoadChartWithSongFolderCopy(root, path => TestMidi.Write(path, 480,
                 MidIOHelper.DRUMS_TRACK, (0, 0, kick), (5, 0, kick + 1)));
 
-            var notes = GetExpertDrumNotes(con);
+            var notes = GetExpertDrumNotes(con.FourLaneDrums);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(notes, Is.EqualTo(new[] { (0u, (int) FourLaneDrumPad.Kick), (5u, (int) FourLaneDrumPad.RedDrum) }));
-                Assert.That(GetExpertDrumNotes(songFolder), Is.EqualTo(notes));
+                Assert.That(GetExpertDrumNotes(songFolder.FourLaneDrums), Is.EqualTo(notes));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Test]
+    public void LoadChart_ReadsNotesJustBeforeTomMarkersAsItsSongFolderCopyDoes()
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            // A yellow 3 ticks before a yellow tom marker and held into it is a tom; one 10 ticks before is a cymbal
+            int yellow = MidIOHelper.DRUMS_DIFF_START_LOOKUP[MoonSong.Difficulty.Expert] + 2;
+            var (con, songFolder) = LoadChartWithSongFolderCopy(root, path => TestMidi.Write(path, 480,
+                MidIOHelper.DRUMS_TRACK, (477, 20, yellow), (480, 120, 110), (950, 20, yellow), (960, 120, 110)));
+
+            var notes = GetExpertDrumNotes(con.ProDrums);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(notes, Is.EqualTo(new[]
+                {
+                    (477u, (int) FourLaneDrumPad.YellowDrum), (950u, (int) FourLaneDrumPad.YellowCymbal),
+                }));
+                Assert.That(GetExpertDrumNotes(songFolder.ProDrums), Is.EqualTo(notes));
             }
         }
         finally
@@ -583,10 +613,10 @@ public class RBCONEntryTests
         return notes;
     }
 
-    private static List<(uint Tick, int Pad)> GetExpertDrumNotes(SongChart chart)
+    private static List<(uint Tick, int Pad)> GetExpertDrumNotes(InstrumentTrack<DrumNote> track)
     {
         var notes = new List<(uint, int)>();
-        foreach (var chord in chart.FourLaneDrums.GetDifficulty(Difficulty.Expert).Notes)
+        foreach (var chord in track.GetDifficulty(Difficulty.Expert).Notes)
         {
             foreach (var note in chord.AllNotes)
             {

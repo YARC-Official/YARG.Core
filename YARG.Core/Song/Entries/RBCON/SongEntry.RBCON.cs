@@ -28,9 +28,6 @@ namespace YARG.Core.Song
 
     public abstract class RBCONEntry : SongEntry
     {
-        // Markers such as tom markers also cover notes up to this many ticks before them,
-        // as Rock Band covers a note whose note-off falls within one
-        private const long MARKER_LOOKBACK = 10;
         public const int UNENCRYPTED_MOGG = 0xA;
         private const int YARG_MOGG = 0xF0;
         public const string SONGUPDATES_DTA = "songs_updates.dta";
@@ -174,8 +171,7 @@ namespace YARG.Core.Song
             ChordHopoCancellation = true,
             // CONs have no song.ini, so they snap notes into chords as a song folder .mid without
             // chord_snap_threshold does, and a CON and its song folder copy play the same
-            NoteSnapThreshold = ParseSettings.SETTING_DEFAULT,
-            MarkerLookback = MARKER_LOOKBACK
+            NoteSnapThreshold = ParseSettings.SETTING_DEFAULT
         };
 
         internal static ScanResult ValidateMoggHeader(Stream stream)
