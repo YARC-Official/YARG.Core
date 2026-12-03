@@ -171,7 +171,7 @@ namespace YARG.Core.Song
         }
 
         // Once a tick's events are read: a note on it is covered by a marker that starts there, or by one still on.
-        // A marker that starts there also covers a note of its color held into it from 1 to 9 ticks before, not from tick 0
+        // A marker that starts there also covers a note of its color held into it from 1 to 9 ticks before, tick 0 included
         // (a note that ended on this tick is no longer held, and one that started on it is covered above).
         private static bool CoversNote(Span<int> openToms, bool noteOnTick, int tomColorsOnTick, Span<long> heldSince, long tick)
         {
@@ -183,7 +183,7 @@ namespace YARG.Core.Song
             for (int i = 0; i < heldSince.Length; ++i)
             {
                 long start = heldSince[i];
-                if ((tomColorsOnTick & (1 << (i % HELD_COLORS))) != 0 && start > 0 && start < tick && tick - start < HELD_LOOKBACK)
+                if ((tomColorsOnTick & (1 << (i % HELD_COLORS))) != 0 && start >= 0 && start < tick && tick - start < HELD_LOOKBACK)
                 {
                     return true;
                 }

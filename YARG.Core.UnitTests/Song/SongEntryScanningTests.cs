@@ -628,11 +628,11 @@ public class SongEntryScanningTests
     }
 
     [Test]
-    public void ScanChart_TomMarkerDoesNotCoverNoteHeldFromTickZero()
+    public void ScanChart_TomMarkerCoversNoteHeldFromTickZero()
     {
         var entry = ScanMidFile("", On(0, 98), Off(700, 98), Note(5, 110));
 
-        Assert.That(OfferedDrums(entry), Is.EqualTo(FourLane));
+        Assert.That(OfferedDrums(entry), Is.EqualTo(Pro));
     }
 
     [Test]
