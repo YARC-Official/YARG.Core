@@ -546,13 +546,13 @@ namespace MoonscraperChartEditor.Song.IO
 
             foreach (var (startTick, pad) in processParams.tomMarkerStarts)
             {
-                if (startTick <= 1)
+                if (startTick == 0)
                     continue;
 
-                // Rock Band leaves a note at tick 0 a cymbal
-                uint lookbackStart = startTick > TOM_MARKER_HELD_NOTE_TICKS
+                // A note at tick 0 counts too, which Rock Band's check (mTick > 0) skips
+                uint lookbackStart = startTick >= TOM_MARKER_HELD_NOTE_TICKS
                     ? startTick - (TOM_MARKER_HELD_NOTE_TICKS - 1)
-                    : 1;
+                    : 0;
 
                 foreach (var difficulty in EnumExtensions<MoonSong.Difficulty>.Values)
                 {
