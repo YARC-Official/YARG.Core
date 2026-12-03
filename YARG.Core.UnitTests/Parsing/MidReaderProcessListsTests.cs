@@ -165,6 +165,23 @@ public class MidReaderProcessListsTests
         AssertHasFlag(note, Flags.ProDrums_Cymbal);
     }
 
+    // A yellow from tick 0 to 20, before a yellow tom marker that starts 1, 9 or 10 ticks later
+    [TestCase(1, false)]
+    [TestCase(9, false)]
+    [TestCase(10, true)]
+    public void ReadMidi_ReadsANoteAtTick0BeforeATomMarkerAsOtherNotesAre(long markerStartTick, bool isCymbal)
+    {
+        var midi = MakeMidi(MakeTrack(MidIOHelper.DRUMS_TRACK,
+            Note(markerStartTick, 192, 110), Note(0, 20, 98)));
+
+        var note = MidReader.ReadMidi(midi).GetChart(MoonInstrument.Drums, Difficulty.Expert).notes.Single();
+
+        if (isCymbal)
+            AssertHasFlag(note, Flags.ProDrums_Cymbal);
+        else
+            AssertDoesNotHaveFlag(note, Flags.ProDrums_Cymbal);
+    }
+
     [Test]
     public void ReadMidi_ReadsANoteThatStartsDuringATomMarkerAsATom()
     {
