@@ -454,6 +454,71 @@ public class SongEntryScanningTests
         Assert.That(OfferedDrums(entry), Is.EqualTo(FourLane));
     }
 
+    [TestCase("diff_drums_real = 3")]
+    [TestCase("diff_drums_real = 0")]
+    public void ScanChart_ReadsMidWithoutTomMarkersOrProDrumsButWithDiffDrumsRealAsPro(string iniKeys)
+    {
+        var entry = ScanMidFile(iniKeys, Note(0, 97), Note(192, 98), Note(384, 99), Note(576, 100));
+
+        Assert.That(OfferedDrums(entry), Is.EqualTo(Pro));
+    }
+
+    [Test]
+    public void ScanChart_ReadsMidWithUnsetDiffDrumsRealAsFourLane()
+    {
+        var entry = ScanMidFile("diff_drums_real = -1", Note(0, 97), Note(192, 98), Note(384, 99), Note(576, 100));
+
+        Assert.That(OfferedDrums(entry), Is.EqualTo(FourLane));
+    }
+
+    [Test]
+    public void ScanChart_ReadsMidWithFalseProDrumsAndDiffDrumsRealAsFourLane()
+    {
+        // The key is in the file, so the .mid's pro default for a missing key doesn't apply
+        var entry = ScanMidFile("pro_drums = False\ndiff_drums_real = 3", Note(0, 97), Note(192, 98));
+
+        Assert.That(OfferedDrums(entry), Is.EqualTo(FourLane));
+    }
+
+    [Test]
+    public void ScanChart_ReadsMidWithFiveLaneDrumsAndDiffDrumsRealAsFiveLane()
+    {
+        var entry = ScanMidFile("five_lane_drums = True\ndiff_drums_real = 3", Note(0, 97), Note(192, 98));
+
+        Assert.That(OfferedDrums(entry), Is.EqualTo(FiveLane));
+    }
+
+    [Test]
+    public void ScanChart_ReadsMidWithFiveLaneNoteAndDiffDrumsRealAsFiveLane()
+    {
+        var entry = ScanMidFile("diff_drums_real = 3", Note(0, 101), Note(192, 98));
+
+        Assert.That(OfferedDrums(entry), Is.EqualTo(FiveLane));
+    }
+
+    [Test]
+    public void ScanChart_ReadsMidWithTomMarkerThatCoversNoteAndDiffDrumsRealAsPro()
+    {
+        var entry = ScanMidFile("diff_drums_real = 3", Note(0, 98), Note(0, 110));
+
+        Assert.That(OfferedDrums(entry), Is.EqualTo(Pro));
+    }
+
+    [Test]
+    public void ScanChart_ReadsChartWithoutProDrumsButWithDiffDrumsRealAsFourLane()
+    {
+        // The pro default is the .mid's alone
+        var entry = ScanChartFile("diff_drums_real = 3", """
+            [ExpertDrums]
+            {
+              0 = N 1 0
+              192 = N 2 0
+            }
+            """);
+
+        Assert.That(OfferedDrums(entry), Is.EqualTo(FourLane));
+    }
+
     [Test]
     public void ScanChart_ReadsMidWithFalseFiveLaneDrumsAndFiveLaneNoteAsFiveLane()
     {
