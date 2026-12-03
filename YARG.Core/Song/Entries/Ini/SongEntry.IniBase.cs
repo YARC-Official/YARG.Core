@@ -204,6 +204,8 @@ namespace YARG.Core.Song
             // A true five_lane_drums, then a true pro_drums, sets the drum type. A false one is the same as no key,
             // and the notes decide: a cymbal or tom marker gives pro, then a 5-lane note five lane, then four lane.
             var drums_type = DrumsType.Any;
+            // Read before the keys are extracted: a false pro_drums still counts as present for the .mid default below
+            bool hasProDrumsKey = modifiers.Contains("pro_drums");
             if (modifiers.Extract("five_lane_drums", out bool fiveLaneDrums) && fiveLaneDrums)
             {
                 drums_type = DrumsType.FiveLane;
@@ -217,6 +219,9 @@ namespace YARG.Core.Song
             {
                 return ScanUltraStar(entry, file, collection, header, duetChart);
             }
+
+            // Read here, as drum finalization needs it before SetIntensities does; -1 means the key isn't set
+            int diffDrumsReal = modifiers.Extract("diff_drums_real", out int realIntensity) ? realIntensity : -1;
 
             ScanExpected<long> resolution;
             if (entry._chartFormat == ChartFormat.Chart)
@@ -251,6 +256,13 @@ namespace YARG.Core.Song
                 return resolution.Error;
             }
 
+            // A .mid with no tom markers, no 5-lane note and no pro_drums key is pro when song.ini or the .sng metadata
+            // sets diff_drums_real, as it was before the scan let the notes decide; any pro_drums, even false, keeps it as is.
+            if (entry._chartFormat != ChartFormat.Chart && drums_type == DrumsType.Any && !hasProDrumsKey && diffDrumsReal != -1)
+            {
+                drums_type = DrumsType.ProDrums;
+            }
+
             FinalizeDrums(ref entry._parts, drums_type);
             if (!IsValid(in entry._parts))
             {
@@ -263,7 +275,7 @@ namespace YARG.Core.Song
             }
 
             SongMetadata.FillFromIni(ref entry._metadata, modifiers);
-            SetIntensities(modifiers, ref entry._parts);
+            SetIntensities(modifiers, ref entry._parts, diffDrumsReal);
 
             (entry._parsedYear, entry._yearAsNumber) = ParseYear(entry._metadata.Year);
             entry._hash = HashWrapper.Hash(file.ReadOnlySpan);
@@ -747,7 +759,7 @@ namespace YARG.Core.Song
             return HashWrapper.Hash(combined);
         }
 
-        private static void SetIntensities(IniModifierCollection modifiers, ref AvailableParts parts)
+        private static void SetIntensities(IniModifierCollection modifiers, ref AvailableParts parts, int realDrumsIntensity)
         {
             if (modifiers.Extract("diff_band", out int intensity))
             {
@@ -816,10 +828,10 @@ namespace YARG.Core.Song
                 parts.EliteDrums.Intensity = (sbyte) intensity;
             }
 
-            if (modifiers.Extract("diff_drums_real", out intensity) && intensity != -1)
+            if (realDrumsIntensity != -1)
             {
-                parts.ProDrums.Intensity = (sbyte) intensity;
-                parts.EliteDrums.Intensity = (sbyte) intensity;
+                parts.ProDrums.Intensity = (sbyte) realDrumsIntensity;
+                parts.EliteDrums.Intensity = (sbyte) realDrumsIntensity;
                 if (parts.FourLaneDrums.Intensity == -1)
                 {
                     parts.FourLaneDrums.Intensity = parts.ProDrums.Intensity;
