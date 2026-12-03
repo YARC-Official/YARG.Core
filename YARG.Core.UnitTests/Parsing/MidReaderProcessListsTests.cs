@@ -684,6 +684,24 @@ public class MidReaderProcessListsTests
         Assert.That(notes.Select(note => (note.tick, note.length)), Is.EqualTo(new[] { (0u, 192u), (192u, 384u) }));
     }
 
+    // Short sustains are cut before overlapping notes are trimmed, so the first note keeps the 40 ticks the trim leaves
+    // it, under the sustain cutoff
+    [TestCase(false)]
+    [TestCase(true)]
+    public void OverlappingNotesOfOneLane_AreTrimmedAfterTheSustainCutoff(bool drums)
+    {
+        var (instrument, trackName, noteNumber) = drums
+            ? (MoonInstrument.Drums, MidIOHelper.DRUMS_TRACK, MidIOHelper.DRUMS_DIFF_START_LOOKUP[Difficulty.Expert] + 1)
+            : (MoonInstrument.Guitar, MidIOHelper.GUITAR_TRACK, MidIOHelper.GUITAR_DIFF_START_LOOKUP[Difficulty.Expert]);
+        var midi = MakeMidi(MakeTrack(trackName,
+            Note(0, 200, noteNumber),
+            Note(40, 50, noteNumber)));
+
+        var notes = MidReader.ReadMidi(midi).GetChart(instrument, Difficulty.Expert).notes;
+
+        Assert.That(notes.Select(note => (note.tick, note.length)), Is.EqualTo(new[] { (0u, 40u), (40u, 160u) }));
+    }
+
     [Test]
     public void NoteOnBeforeNoteOffOnOneTick_ReadsBothNotes()
     {
