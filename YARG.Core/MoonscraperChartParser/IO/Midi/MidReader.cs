@@ -952,7 +952,7 @@ namespace MoonscraperChartEditor.Song.IO
             }
         }
 
-        private static void ProcessNoteOnEventAsFlagToggle(ref EventProcessParams eventProcessParams, MoonNote.Flags flags, int individualNoteSpecifier)
+        private static void ProcessNoteOnEventAsFlagToggle(ref EventProcessParams eventProcessParams, MoonNote.Flags flags, int individualNoteSpecifier, bool applyMarkerLookback = true)
         {
             var timedEvent = eventProcessParams.timedEvent;
             uint startTick = (uint)timedEvent.startTick;
@@ -964,13 +964,14 @@ namespace MoonscraperChartEditor.Song.IO
             // Delay the actual processing once all the notes are actually in
             eventProcessParams.forcingProcessList.Add((ref EventProcessParams processParams) =>
             {
-                ProcessNoteOnEventAsFlagTogglePostDelay(ref processParams, startTick, endTick, flags, individualNoteSpecifier);
+                ProcessNoteOnEventAsFlagTogglePostDelay(ref processParams, startTick, endTick, flags, individualNoteSpecifier, applyMarkerLookback);
             });
         }
 
         private static void ProcessNoteOnEventAsTomMarker(ref EventProcessParams eventProcessParams, int pad)
         {
-            ProcessNoteOnEventAsFlagToggle(ref eventProcessParams, MoonNote.Flags.ProDrums_Cymbal, pad);
+            // Notes before a tom marker are read by ProcessTomMarkerHeldNotes, not by the marker lookback
+            ProcessNoteOnEventAsFlagToggle(ref eventProcessParams, MoonNote.Flags.ProDrums_Cymbal, pad, applyMarkerLookback: false);
 
             var timedEvent = eventProcessParams.timedEvent;
             uint startTick = (uint)timedEvent.startTick;
@@ -1032,16 +1033,23 @@ namespace MoonscraperChartEditor.Song.IO
             }
         }
 
-        private static void ProcessNoteOnEventAsFlagTogglePostDelay(ref EventProcessParams eventProcessParams, uint startTick, uint endTick, MoonNote.Flags flags, int individualNoteSpecifier)   // individualNoteSpecifier as -1 to apply to the whole chord
+        private static void ProcessNoteOnEventAsFlagTogglePostDelay(ref EventProcessParams eventProcessParams, uint startTick, uint endTick, MoonNote.Flags flags, int individualNoteSpecifier, bool applyMarkerLookback)   // individualNoteSpecifier as -1 to apply to the whole chord
         {
             var song = eventProcessParams.song;
             var instrument = eventProcessParams.instrument;
+
+            // Extend the lookup window backward to catch notes whose note-off would have overlapped
+            // the marker start before note lengths were zeroed out during parsing.
+            uint markerLookback = applyMarkerLookback ? (uint)eventProcessParams.settings.MarkerLookback : 0;
+            uint lookbackStart = markerLookback > 0 && startTick >= markerLookback
+                ? startTick - markerLookback
+                : startTick;
 
             foreach (var difficulty in EnumExtensions<MoonSong.Difficulty>.Values)
             {
                 var chart = song.GetChart(instrument, difficulty);
 
-                MoonObjectHelper.GetRange(chart.notes, startTick, endTick, out int index, out int length);
+                MoonObjectHelper.GetRange(chart.notes, lookbackStart, endTick, out int index, out int length);
 
                 for (int i = index; i < index + length; ++i)
                 {
