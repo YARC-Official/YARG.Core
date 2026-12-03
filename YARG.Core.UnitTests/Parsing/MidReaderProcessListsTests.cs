@@ -431,6 +431,30 @@ public class MidReaderProcessListsTests
         Assert.That(notes.Select(note => note.drumPad), Is.EquivalentTo(new[] { DrumPad.Orange, DrumPad.Green }));
     }
 
+    // A green tom marker from tick 960 covers no note. A green held into it from tick 955 makes the drums pro, so the
+    // 101 at the tick of a 100 becomes a blue tom; a yellow, or a green that ends as the marker starts, doesn't
+    [TestCase(100, 970, true)]
+    [TestCase(98, 970, false)]
+    [TestCase(100, 960, false)]
+    public void ReadMidi_CountsANoteHeldIntoATomMarkerOfItsColorTowardProDrums(int heldNoteNumber,
+        long heldNoteEndTick, bool proDrums)
+    {
+        var settings = ParseSettings.Default_Midi;
+        settings.DrumsType = DrumsType.FourLane;
+        var midi = MakeMidi(MakeTrack(MidIOHelper.DRUMS_TRACK,
+            Note(192, 202, 100),
+            Note(192, 202, 101),
+            Note(955, heldNoteEndTick, heldNoteNumber),
+            Note(960, 970, 112)));
+
+        var song = MidReader.ReadMidi(ref settings, midi);
+        var notes = song.GetChart(MoonInstrument.Drums, Difficulty.Expert).notes.Where(note => note.tick == 192);
+
+        Assert.That(notes.Select(note => note.drumPad), Is.EquivalentTo(proDrums
+            ? new[] { DrumPad.Orange, DrumPad.Blue }
+            : new[] { DrumPad.Orange, DrumPad.Green }));
+    }
+
     [Test]
     public void ReadMidi_ReadsBothGreenNotesAtOneTickWhenGivenFiveLane()
     {

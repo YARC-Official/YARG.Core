@@ -119,7 +119,7 @@ namespace MoonscraperChartEditor.Song.IO
             public List<(uint startTick, int pad)> tomMarkerStarts;
             public Dictionary<(MoonSong.Difficulty difficulty, uint tick, int pad), uint> drumNoteWrittenEnds;
 
-            // Whether a drums tom marker covers a note, which makes the drums pro
+            // Whether a drums tom marker covers a note or has one held into it, which makes the drums pro
             public bool tomMarker;
         }
 
