@@ -463,19 +463,26 @@ public class SongEntryScanningTests
         Assert.That(OfferedDrums(entry), Is.EqualTo(Pro));
     }
 
-    [Test]
-    public void ScanChart_ReadsMidWithUnsetDiffDrumsRealAsFourLane()
+    [TestCase("diff_drums_real = -1")]
+    [TestCase("diff_drums_real = -2")]
+    [TestCase("diff_drums_real =")]
+    [TestCase("diff_drums_real = abc")]
+    public void ScanChart_ReadsMidWithNegativeBlankOrUnreadableDiffDrumsRealAsFourLane(string iniKeys)
     {
-        var entry = ScanMidFile("diff_drums_real = -1", Note(0, 97), Note(192, 98), Note(384, 99), Note(576, 100));
+        // Only 0 and above count; every negative, blank or unreadable value reads as not set
+        var entry = ScanMidFile(iniKeys, Note(0, 97), Note(192, 98), Note(384, 99), Note(576, 100));
 
         Assert.That(OfferedDrums(entry), Is.EqualTo(FourLane));
     }
 
-    [Test]
-    public void ScanChart_ReadsMidWithFalseProDrumsAndDiffDrumsRealAsFourLane()
+    [TestCase("pro_drums = False\ndiff_drums_real = 3")]
+    [TestCase("pro_drum = False\ndiff_drums_real = 3")]
+    [TestCase("pro_drums =\ndiff_drums_real = 3")]
+    [TestCase("pro_drum =\ndiff_drums_real = 3")]
+    public void ScanChart_ReadsMidWithAnyProDrumsLineAndDiffDrumsRealAsFourLane(string iniKeys)
     {
         // The key is in the file, so the .mid's pro default for a missing key doesn't apply
-        var entry = ScanMidFile("pro_drums = False\ndiff_drums_real = 3", Note(0, 97), Note(192, 98));
+        var entry = ScanMidFile(iniKeys, Note(0, 97), Note(192, 98));
 
         Assert.That(OfferedDrums(entry), Is.EqualTo(FourLane));
     }
@@ -587,6 +594,45 @@ public class SongEntryScanningTests
         var entry = ScanMidFile("", On(0, 110), Off(0, 110), On(0, 98), Off(192, 98));
 
         Assert.That(OfferedDrums(entry), Is.EqualTo(Pro));
+    }
+
+    [TestCase(1)]
+    [TestCase(9)]
+    public void ScanChart_TomMarkerCoversNoteOfItsColorHeldIntoIt(long ticksBefore)
+    {
+        // 98 is Expert's yellow note, 110 the yellow tom marker
+        var entry = ScanMidFile("", On(500 - ticksBefore, 98), Off(700, 98), Note(500, 110));
+
+        Assert.That(OfferedDrums(entry), Is.EqualTo(Pro));
+    }
+
+    [Test]
+    public void ScanChart_TomMarkerCoversHeldNoteOfAnyDifficulty()
+    {
+        // 74 is Medium's yellow note
+        var entry = ScanMidFile("", On(495, 74), Off(700, 74), Note(500, 110));
+
+        Assert.That(OfferedDrums(entry), Is.EqualTo(Pro));
+    }
+
+    [TestCase(10, 700, 98, TestName = "ScanChart_TomMarkerDoesNotCoverNoteThatStartedTenTicksBefore")]
+    [TestCase(5, 500, 98, TestName = "ScanChart_TomMarkerDoesNotCoverNoteThatEndsOnItsStartTick")]
+    [TestCase(5, 499, 98, TestName = "ScanChart_TomMarkerDoesNotCoverNoteThatEndsBeforeIt")]
+    [TestCase(5, 700, 99, TestName = "ScanChart_TomMarkerDoesNotCoverHeldNoteOfAnotherColor")]
+    [TestCase(5, 700, 97, TestName = "ScanChart_TomMarkerDoesNotCoverHeldRedNote")]
+    public void ScanChart_TomMarkerDoesNotCoverOtherHeldNotes(long ticksBefore, long offTick, int note)
+    {
+        var entry = ScanMidFile("", On(500 - ticksBefore, note), Off(offTick, note), Note(500, 110));
+
+        Assert.That(OfferedDrums(entry), Is.EqualTo(FourLane));
+    }
+
+    [Test]
+    public void ScanChart_TomMarkerDoesNotCoverNoteHeldFromTickZero()
+    {
+        var entry = ScanMidFile("", On(0, 98), Off(700, 98), Note(5, 110));
+
+        Assert.That(OfferedDrums(entry), Is.EqualTo(FourLane));
     }
 
     [Test]
