@@ -14,6 +14,13 @@ namespace YARG.Core.Song
             0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
         };
 
+        // The yellow, blue and green notes of a difficulty, which the yellow, blue and green tom markers cover
+        private const int HELD_COLORS = 3;
+        private const int FIRST_HELD_COLOR_OFFSET = 2;
+        private const int MAX_NOTE = 101;
+        // A note that started fewer than this many ticks before a tom marker is covered if it is still held
+        private const int HELD_LOOKBACK = 10;
+
         public static unsafe DifficultyMask Parse(YARGMidiTrack track, ref DrumsType drumsType)
         {
             const int MAX_NUMPADS = 7;
@@ -28,12 +35,16 @@ namespace YARG.Core.Song
             int statusBitMask = 0;
 
             // A tom marker makes the drums pro only when it covers a note of any difficulty, kicks included:
-            // one on the marker's first tick, or after it and before its end. Which notes of a tick are covered
-            // is known once all of the tick's events are read.
+            // one on the marker's first tick, or after it and before its end. It also covers a note of its own color
+            // that started 1 to 9 ticks before it and is still held when it starts, as Rock Band reads it.
+            // Which notes of a tick are covered is known once all of the tick's events are read.
             Span<int> openToms = stackalloc int[GREEN_FLAG - YELLOW_FLAG + 1];
+            // The start tick of each difficulty's yellow, blue and green note that is held now, or -1
+            Span<long> heldSince = stackalloc long[MidiPreparser_Constants.NUM_DIFFICULTIES * HELD_COLORS];
+            heldSince.Fill(-1);
             long tick = -1;
             bool noteOnTick = false;
-            bool tomOnTick = false;
+            int tomColorsOnTick = 0;
 
             var note = default(MidiNote);
             var stats = default(MidiStats);
@@ -50,24 +61,30 @@ namespace YARG.Core.Song
                 {
                     if (stats.Position > tick)
                     {
-                        if (CoversNote(openToms, noteOnTick, tomOnTick))
+                        if (CoversNote(openToms, noteOnTick, tomColorsOnTick, heldSince, tick))
                         {
                             drumsType = DrumsType.ProDrums;
                         }
                         tick = stats.Position;
                         noteOnTick = false;
-                        tomOnTick = false;
+                        tomColorsOnTick = 0;
                     }
 
                     // Note Ons with no velocity equates to a note Off by spec
                     bool isNoteOn = stats.Type == MidiEventType.Note_On && note.Velocity > 0;
+                    int heldIndex = HeldIndex(note.Value);
+                    if (heldIndex >= 0)
+                    {
+                        heldSince[heldIndex] = isNoteOn ? stats.Position : -1;
+                    }
+
                     if (YELLOW_FLAG <= note.Value && note.Value <= GREEN_FLAG)
                     {
                         ref int open = ref openToms[note.Value - YELLOW_FLAG];
                         if (isNoteOn)
                         {
                             ++open;
-                            tomOnTick = true;
+                            tomColorsOnTick |= 1 << (note.Value - YELLOW_FLAG);
                         }
                         else if (open > 0)
                         {
@@ -142,7 +159,7 @@ namespace YARG.Core.Song
                 }
             }
 
-            if (drumsType > DrumsType.FiveLane && CoversNote(openToms, noteOnTick, tomOnTick))
+            if (drumsType > DrumsType.FiveLane && CoversNote(openToms, noteOnTick, tomColorsOnTick, heldSince, tick))
             {
                 drumsType = DrumsType.ProDrums;
             }
@@ -153,10 +170,37 @@ namespace YARG.Core.Song
             return validations;
         }
 
-        // Once a tick's events are read: a note on it is covered by a marker that starts there, or by one still on
-        private static bool CoversNote(Span<int> openToms, bool noteOnTick, bool tomOnTick)
+        // Once a tick's events are read: a note on it is covered by a marker that starts there, or by one still on.
+        // A marker that starts there also covers a note of its color held into it from 1 to 9 ticks before, not from tick 0
+        // (a note that ended on this tick is no longer held, and one that started on it is covered above).
+        private static bool CoversNote(Span<int> openToms, bool noteOnTick, int tomColorsOnTick, Span<long> heldSince, long tick)
         {
-            return noteOnTick && (tomOnTick || openToms[0] > 0 || openToms[1] > 0 || openToms[2] > 0);
+            if (noteOnTick && (tomColorsOnTick != 0 || openToms[0] > 0 || openToms[1] > 0 || openToms[2] > 0))
+            {
+                return true;
+            }
+
+            for (int i = 0; i < heldSince.Length; ++i)
+            {
+                long start = heldSince[i];
+                if ((tomColorsOnTick & (1 << (i % HELD_COLORS))) != 0 && start > 0 && start < tick && tick - start < HELD_LOOKBACK)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // The slot of an Easy to Expert yellow, blue or green note in the held notes, or -1 for any other note
+        private static int HeldIndex(int value)
+        {
+            int offset = value - MidiPreparser_Constants.DEFAULT_NOTE_MIN;
+            int color = offset % MidiPreparser_Constants.NOTES_PER_DIFFICULTY - FIRST_HELD_COLOR_OFFSET;
+            if (offset < 0 || value > MAX_NOTE || color < 0 || color >= HELD_COLORS)
+            {
+                return -1;
+            }
+            return offset / MidiPreparser_Constants.NOTES_PER_DIFFICULTY * HELD_COLORS + color;
         }
 
         // A double kick, kick, pad or 5-lane green note of any difficulty: 59 to 65 on Easy, up to 95 to 101 on Expert

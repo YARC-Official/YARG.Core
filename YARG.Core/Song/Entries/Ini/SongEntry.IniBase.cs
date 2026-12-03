@@ -204,7 +204,8 @@ namespace YARG.Core.Song
             // A true five_lane_drums, then a true pro_drums, sets the drum type. A false one is the same as no key,
             // and the notes decide: a cymbal or tom marker gives pro, then a 5-lane note five lane, then four lane.
             var drums_type = DrumsType.Any;
-            // Read before the keys are extracted: a false pro_drums still counts as present for the .mid default below
+            // Read before the keys are extracted: any pro_drums or pro_drum line (both are read as pro_drums), even
+            // false or blank, still counts as present for the .mid default below
             bool hasProDrumsKey = modifiers.Contains("pro_drums");
             if (modifiers.Extract("five_lane_drums", out bool fiveLaneDrums) && fiveLaneDrums)
             {
@@ -220,8 +221,12 @@ namespace YARG.Core.Song
                 return ScanUltraStar(entry, file, collection, header, duetChart);
             }
 
-            // Read here, as drum finalization needs it before SetIntensities does; -1 means the key isn't set
+            // Read here, as drum finalization needs it before SetIntensities does; -1 means the key isn't set.
+            // Only 0 and above set the .mid default below: a negative, blank or unreadable value reads as not set, as in
+            // Clone Hero. The intensity shown still reads a blank or unreadable value as 0, as for every other diff_ key.
+            bool realDrumsUnreadable = modifiers.IsUnreadableInt32("diff_drums_real");
             int diffDrumsReal = modifiers.Extract("diff_drums_real", out int realIntensity) ? realIntensity : -1;
+            bool hasRealDrums = diffDrumsReal >= 0 && !realDrumsUnreadable;
 
             ScanExpected<long> resolution;
             if (entry._chartFormat == ChartFormat.Chart)
@@ -257,8 +262,9 @@ namespace YARG.Core.Song
             }
 
             // A .mid with no tom markers, no 5-lane note and no pro_drums key is pro when song.ini or the .sng metadata
-            // sets diff_drums_real, as it was before the scan let the notes decide; any pro_drums, even false, keeps it as is.
-            if (entry._chartFormat != ChartFormat.Chart && drums_type == DrumsType.Any && !hasProDrumsKey && diffDrumsReal != -1)
+            // sets diff_drums_real to 0 or above, as it was before the scan let the notes decide; any pro_drums line,
+            // even false or blank, keeps it as is.
+            if (entry._chartFormat != ChartFormat.Chart && drums_type == DrumsType.Any && !hasProDrumsKey && hasRealDrums)
             {
                 drums_type = DrumsType.ProDrums;
             }
