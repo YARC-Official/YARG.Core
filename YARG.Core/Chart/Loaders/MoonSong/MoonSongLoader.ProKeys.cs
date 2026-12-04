@@ -31,44 +31,76 @@ namespace YARG.Core.Chart
         {
             var key = moonNote.proKeysKey;
             var generalFlags = GetGeneralFlags(moonNote, currentPhrases);
-            var proKeysFlags = GetProKeysNoteFlags(moonNote, currentPhrases);
 
+            // Glissandos are flagged by SetGlissandoFlags, on the notes as they end up
             double time = _moonSong.TickToTime(moonNote.tick);
-            return new ProKeysNote(key, proKeysFlags, generalFlags, time, GetLengthInTime(moonNote),
+            return new ProKeysNote(key, ProKeysNoteFlags.None, generalFlags, time, GetLengthInTime(moonNote),
                 moonNote.tick, moonNote.length);
         }
 
-        private ProKeysNoteFlags GetProKeysNoteFlags(MoonNote moonNote, Dictionary<MoonPhrase.Type, MoonPhrase> currentPhrases)
+        /// <summary>
+        /// Flags the notes in glissandos, and the notes that start and end them, and cuts their sustains. This runs on
+        /// the notes as they end up, after chord snapping has moved notes into the chords before them, as
+        /// SetPhraseFlags does for star power and solos. Flagging the notes as written would leave a glissando's end
+        /// on a note that snaps into the chord before it, or lose it when that note's key is already in the chord, and
+        /// its start on a note that snaps out of it, so the glissando would start or end on the wrong chord, or never
+        /// end.
+        /// </summary>
+        private static void SetGlissandoFlags(List<ProKeysNote> notes, List<MoonPhrase> moonPhrases)
         {
-            var flags = ProKeysNoteFlags.None;
+            int moonPhraseIndex = 0;
+            MoonPhrase? glissando = null;
 
-            if (currentPhrases.TryGetValue(MoonPhrase.Type.ProKeys_Glissando, out var glissando) &&
-                IsEventInPhrase(moonNote, glissando, inclusiveEnd: true))
+            for (int i = 0; i < notes.Count; i++)
             {
-                // Sustains are not allowed in glissandos, so make sure the note has zero length
-                moonNote.length = 0;
+                var note = notes[i];
+                var previous = i > 0 ? notes[i - 1] : null;
+                var next = i + 1 < notes.Count ? notes[i + 1] : null;
 
-                flags |= ProKeysNoteFlags.Glissando;
+                // Keep track of the glissando that started last, as GetNotes does for each phrase type
+                while (moonPhraseIndex < moonPhrases.Count)
+                {
+                    var moonPhrase = moonPhrases[moonPhraseIndex];
+                    if (moonPhrase.tick > note.Tick)
+                        break;
 
-                var previous = moonNote.PreviousSeperateMoonNote;
-                var next = moonNote.NextSeperateMoonNote;
+                    if (moonPhrase.type == MoonPhrase.Type.ProKeys_Glissando)
+                        glissando = moonPhrase;
+                    moonPhraseIndex++;
+                }
 
-                if (previous is null || !IsEventInPhrase(previous, glissando, inclusiveEnd: true))
+                if (glissando is null || !IsTickInPhrase(note.Tick, glissando, inclusiveEnd: true))
+                {
+                    continue;
+                }
+
+                var flags = ProKeysNoteFlags.Glissando;
+
+                if (previous is null || !IsTickInPhrase(previous.Tick, glissando, inclusiveEnd: true))
                 {
                     flags |= ProKeysNoteFlags.GlissandoStart;
                 }
 
-                if (next is null || !IsEventInPhrase(next, glissando, inclusiveEnd: true))
+                if (next is null || !IsTickInPhrase(next.Tick, glissando, inclusiveEnd: true))
                 {
                     flags |= ProKeysNoteFlags.GlissandoEnd;
                 }
-            }
 
-            return flags;
+                foreach (var chordNote in note.AllNotes)
+                {
+                    chordNote.ActivateFlag(flags);
+
+                    // Sustains are not allowed in glissandos, so make sure the note has zero length
+                    chordNote.TickLength = 0;
+                    chordNote.TimeLength = 0;
+                }
+            }
         }
 
-        private static void ProKeysFinalPass(InstrumentDifficulty<ProKeysNote> chart)
+        private void ProKeysFinalPass(InstrumentDifficulty<ProKeysNote> chart)
         {
+            SetGlissandoFlags(chart.Notes, GetMoonChart(chart.Instrument, chart.Difficulty).specialPhrases);
+
             var noteIndex = 0;
 
             // All we're here to do is assemble lane phrases, so if there aren't any notes or phrases, then we have nothing to do
@@ -81,7 +113,7 @@ namespace YARG.Core.Chart
             {
                 var phrase = chart.Phrases[phraseIndex];
 
-                // Pro Keys does not support tremolos. Glissando phrases are handled earlier, since they don't require complex adjacent-note validation logic
+                // Pro Keys does not support tremolos. Glissando phrases are handled by SetGlissandoFlags above, since they don't require complex adjacent-note validation logic
                 if (phrase.Type is not PhraseType.TrillLane)
                 {
                     continue;
