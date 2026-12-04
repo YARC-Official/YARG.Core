@@ -70,6 +70,13 @@ namespace YARG.Core.IO.Ini
         public void Add<TChar>(ref YARGTextContainer<TChar> container, in IniModifierOutline outline, bool isChartFile)
             where TChar : unmanaged, IConvertible
         {
+            // After the key's `=`, a blank value leaves the container at the end of the line
+            if (IsNumber(outline.Type) && (container.IsAtEnd() || container.Get() == '\n'))
+            {
+                Remove(in outline);
+                return;
+            }
+
             switch (outline.Type)
             {
                 case ModifierType.String:
@@ -183,6 +190,13 @@ namespace YARG.Core.IO.Ini
 
         public void AddSng(ref YARGTextContainer<byte> container, int length, in IniModifierOutline outline)
         {
+            // An SNG value carries its length, so a blank one is only white space
+            if (IsNumber(outline.Type) && IsBlank(in container, length))
+            {
+                Remove(in outline);
+                return;
+            }
+
             switch (outline.Type)
             {
                 case ModifierType.String:
@@ -291,6 +305,48 @@ namespace YARG.Core.IO.Ini
                     _int64Arrays[outline.Output] = (i641, i642);
                     break;
             }
+        }
+
+        /// <summary>
+        /// Whether a blank value (nothing, or only white space) of this type is read as not set, as if the key were
+        /// missing, as the spec says. Otherwise it would read as 0, or -1 for an array, which a key can also be set to.
+        /// Blank text is still empty, and a blank boolean still false.
+        /// </summary>
+        private static bool IsNumber(ModifierType type)
+        {
+            return type is not (ModifierType.None or ModifierType.String or ModifierType.Bool);
+        }
+
+        /// <summary>
+        /// Removes the value of the key's earlier lines: the last line of a key counts, and a blank one sets nothing.
+        /// A line of another name for the key counts as a line of it, such as track and album_track.
+        /// </summary>
+        private void Remove(in IniModifierOutline outline)
+        {
+            switch (outline.Type)
+            {
+                case ModifierType.UInt64:     _uint64s?.Remove(outline.Output);     break;
+                case ModifierType.Int64:      _int64s?.Remove(outline.Output);      break;
+                case ModifierType.UInt32:     _uint32s?.Remove(outline.Output);     break;
+                case ModifierType.Int32:      _int32s?.Remove(outline.Output);      break;
+                case ModifierType.UInt16:     _uint16s?.Remove(outline.Output);     break;
+                case ModifierType.Int16:      _int16s?.Remove(outline.Output);      break;
+                case ModifierType.Float:      _floats?.Remove(outline.Output);      break;
+                case ModifierType.Double:     _doubles?.Remove(outline.Output);     break;
+                case ModifierType.Int64Array: _int64Arrays?.Remove(outline.Output); break;
+            }
+        }
+
+        private static unsafe bool IsBlank(in YARGTextContainer<byte> container, int length)
+        {
+            for (int i = 0; i < length; ++i)
+            {
+                if (container.PositionPointer[i] > YARGTextReader.WHITESPACE_LIMIT)
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         public void Union(IniModifierCollection source)

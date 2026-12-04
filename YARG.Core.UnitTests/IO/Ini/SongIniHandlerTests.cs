@@ -188,6 +188,74 @@ public class SongIniHandlerTests
         }
     }
 
+    [Test]
+    public void ReadSongIniFile_LeavesBlankNumberValuesOutAsNotSet()
+    {
+        // The blank values are nothing, only spaces and a tab, with the line ending in \n or \r\n, and at the end of the file
+        var modifiers = ReadSongIni(
+            "[song]\r\nalbum_track =\r\nplaylist_track =   \r\ndiff_guitar =\t \ndelay = \n" +
+            "preview = \nvideo_start_time =  \nname = Test\ntuning_offset_cents = 0\nsong_length = 7\nsustain_cutoff_threshold =");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(modifiers.Contains("album_track"), Is.False);
+            Assert.That(modifiers.Contains("playlist_track"), Is.False);
+            Assert.That(modifiers.Contains("diff_guitar"), Is.False);
+            Assert.That(modifiers.Contains("delay"), Is.False);
+            Assert.That(modifiers.Contains("preview"), Is.False);
+            Assert.That(modifiers.Contains("video_start_time"), Is.False);
+            Assert.That(modifiers.Contains("sustain_cutoff_threshold"), Is.False);
+
+            // The lines after a blank value are read, and a written 0 is still 0
+            Assert.That(modifiers.Extract("name", out string name), Is.True);
+            Assert.That(name, Is.EqualTo("Test"));
+            Assert.That(modifiers.Extract("tuning_offset_cents", out short cents), Is.True);
+            Assert.That(cents, Is.Zero);
+            Assert.That(modifiers.Extract("song_length", out long length), Is.True);
+            Assert.That(length, Is.EqualTo(7));
+        }
+    }
+
+    [Test]
+    public void ReadSongIniFile_BlankNumberValueReadsAsNotSetOverEarlierLinesOfTheKey()
+    {
+        // track is another name for album_track; the last line counts, and a blank last line leaves the key not set
+        var modifiers = ReadSongIni("[song]\ntrack = 4\nalbum_track =\nplaylist_track = 2\nplaylist_track =\ndiff_band = 3\ndiff_band =\n" +
+            "diff_guitar =\ndiff_guitar = 5\n");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(modifiers.Contains("album_track"), Is.False);
+            Assert.That(modifiers.Contains("playlist_track"), Is.False);
+            Assert.That(modifiers.Contains("diff_band"), Is.False);
+            Assert.That(modifiers.Extract("diff_guitar", out int guitar), Is.True);
+            Assert.That(guitar, Is.EqualTo(5));
+        }
+    }
+
+    [Test]
+    public void ReadSongIniFile_ReadsBlankTextAndBooleanValuesAsBefore()
+    {
+        var modifiers = ReadSongIni("[song]\nname =\nvideo_loop =\n");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(modifiers.Extract("name", out string name), Is.True);
+            Assert.That(name, Is.Empty);
+            Assert.That(modifiers.Extract("video_loop", out bool videoLoop), Is.True);
+            Assert.That(videoLoop, Is.False);
+        }
+    }
+
+    [Test]
+    public void ReadSongIniFile_ReadsUnreadableNumberValueAsZero()
+    {
+        var modifiers = ReadSongIni("[song]\nalbum_track = abc\n");
+
+        Assert.That(modifiers.Extract("album_track", out int albumTrack), Is.True);
+        Assert.That(albumTrack, Is.Zero);
+    }
+
     private static IniModifierCollection ReadSongIni(string iniContents, Encoding? encoding = null)
     {
         return ReadSongIni(path => File.WriteAllText(path, iniContents, encoding ?? Encoding.UTF8));

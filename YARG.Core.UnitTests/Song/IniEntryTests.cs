@@ -351,6 +351,103 @@ public class IniEntryTests
         }
     }
 
+    [TestCase("")]
+    [TestCase("   ")]
+    [TestCase("\t")]
+    public void CreateIniEntry_ReadsBlankNumberValuesAsNotSet(string blank)
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            var entry = CreateIniEntry(root, "testsong",
+                $"[song]\nname = Test\nsong_length = 10000\nalbum_track ={blank}\nplaylist_track ={blank}\n" +
+                $"diff_guitar ={blank}\npreview_start_time ={blank}\nsustain_cutoff_threshold ={blank}\ndiff_band = 4\n");
+
+            using (Assert.EnterMultipleScope())
+            {
+                // A song without the keys sorts after all those that have a track number
+                Assert.That(entry.AlbumTrack, Is.EqualTo(int.MaxValue));
+                Assert.That(entry.PlaylistTrack, Is.EqualTo(int.MaxValue));
+                Assert.That(entry[Instrument.FiveFretGuitar].Intensity, Is.EqualTo(-1));
+                Assert.That(entry.PreviewStartMilliseconds, Is.EqualTo(-1));
+                Assert.That(entry.BandDifficulty, Is.EqualTo(4));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Test]
+    public void CreateIniEntry_BlankAlbumTrackIsNotSetEvenAfterTrack()
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            var entry = CreateIniEntry(root, "testsong", "[song]\nname = Test\nsong_length = 10000\ntrack = 4\nalbum_track =\n");
+
+            Assert.That(entry.AlbumTrack, Is.EqualTo(int.MaxValue));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Test]
+    public void CreateIniEntry_KeepsWrittenZeroNumberValues()
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            var entry = CreateIniEntry(root, "testsong",
+                "[song]\nname = Test\nsong_length = 10000\nalbum_track = 0\nplaylist_track = 0\n" +
+                "diff_guitar = 0\npreview_start_time = 0\n");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(entry.AlbumTrack, Is.Zero);
+                Assert.That(entry.PlaylistTrack, Is.Zero);
+                Assert.That(entry[Instrument.FiveFretGuitar].Intensity, Is.Zero);
+                Assert.That(entry.PreviewStartMilliseconds, Is.Zero);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Test]
+    public void CreateIniEntry_ReadsBlankChartResolutionAsNotSet()
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            var result = ScanChartEntry(root, Encoding.UTF8.GetBytes(CHART_WITH_TWO_PARTS.Replace("Resolution = 192", "Resolution =")));
+
+            // The default resolution is used; a 0 would make the chart's resolution invalid
+            Assert.That(result.HasValue, Is.True, $"Expected the scan to succeed, but got {result.Error}.");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
     private static ScanExpected<UnpackedIniEntry> ScanChartEntry(string root, byte[] chart)
     {
         string songDirectory = Path.Combine(root, "testsong");
