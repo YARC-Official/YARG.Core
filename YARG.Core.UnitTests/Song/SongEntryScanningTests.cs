@@ -553,12 +553,17 @@ public class SongEntryScanningTests
         Assert.That(entry.BandDifficulty, Is.EqualTo(expected));
     }
 
-    [TestCase("0.1", 700L)]
-    [TestCase("100.0", 100L)]
-    [TestCase("250", 250L)]
+    // A delay with a decimal point is not set, so the chart's Offset (0.7 seconds) applies, as with no delay line
+    [TestCase("100.5", 700L)]
+    [TestCase("0.24", 700L)]
+    [TestCase(".5", 700L)]
+    [TestCase("100.0", 700L)]
+    [TestCase("-12.7", 700L)]
+    [TestCase("100", 100L)]
+    [TestCase("-12", -12L)]
     [TestCase("0", 700L)]
     [TestCase("-1", 700L)]
-    public void ScanChart_ReadsDelayInWholeMillisecondsBeforeOffset(string delay, long expected)
+    public void ScanChart_ReadsDelayWithADecimalPointAsNotSet(string delay, long expected)
     {
         var entry = ScanChartWithIni(
             $"""
@@ -570,6 +575,24 @@ public class SongEntryScanningTests
         );
 
         Assert.That(entry.SongOffsetMilliseconds, Is.EqualTo(expected));
+    }
+
+    [TestCase("100.5")]
+    [TestCase("0.24")]
+    [TestCase("-12.7")]
+    public void ScanChart_PlaysAtZeroForDelayWithADecimalPointAndNoOffset(string delay)
+    {
+        var entry = ScanChartWithIni(
+            $"""
+            [song]
+            name = Test
+            song_length = 10000
+            delay = {delay}
+            """,
+            CHART_SONG_SECTION.Replace("  Offset = 0.7", "")
+        );
+
+        Assert.That(entry.SongOffsetMilliseconds, Is.Zero);
     }
 
     private static UnpackedIniEntry ScanChartWithIni(string iniText, string chartText = CHART_SONG_SECTION)

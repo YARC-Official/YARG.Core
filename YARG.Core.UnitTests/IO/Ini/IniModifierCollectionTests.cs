@@ -106,6 +106,75 @@ public class IniModifierCollectionTests
         Assert.That(collection.Contains("number"), Is.False);
     }
 
+    [TestCase("100.5")]
+    [TestCase("0.24")]
+    [TestCase(".5")]
+    [TestCase("-12.7")]
+    public void Add_ReadsDelayWithADecimalPointAsNotSet(string rawValue)
+    {
+        var collection = new IniModifierCollection();
+        AddModifier(collection, "delay", "300", ModifierType.Delay);
+
+        AddModifier(collection, "delay", rawValue, ModifierType.Delay);
+
+        Assert.That(collection.Contains("delay"), Is.False);
+    }
+
+    [TestCase("100", 100L)]
+    [TestCase("-12", -12L)]
+    public void Add_ReadsDelayWithoutADecimalPointInMilliseconds(string rawValue, long expected)
+    {
+        var collection = new IniModifierCollection();
+
+        AddModifier(collection, "delay", rawValue, ModifierType.Delay);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(collection.Extract("delay", out long delay), Is.True);
+            Assert.That(delay, Is.EqualTo(expected));
+        }
+    }
+
+    [Test]
+    public void Add_OnlyLooksForTheDecimalPointOnTheDelayLine()
+    {
+        var collection = new IniModifierCollection();
+
+        AddModifier(collection, "delay", "100\nsong_length = 1.5", ModifierType.Delay);
+
+        Assert.That(collection.Extract("delay", out long delay), Is.True);
+        Assert.That(delay, Is.EqualTo(100));
+    }
+
+    [TestCase("100.5", false, 0L)]
+    [TestCase(".5", false, 0L)]
+    [TestCase("-12.7", false, 0L)]
+    [TestCase("100", true, 100L)]
+    [TestCase("-12", true, -12L)]
+    public void AddSng_ReadsDelayWithADecimalPointAsNotSet(string rawValue, bool isSet, long expected)
+    {
+        var collection = new IniModifierCollection();
+
+        AddSngModifier(collection, "delay", rawValue, ModifierType.Delay);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(collection.Extract("delay", out long delay), Is.EqualTo(isSet));
+            Assert.That(delay, Is.EqualTo(expected));
+        }
+    }
+
+    [Test]
+    public void AddSng_OnlyLooksForTheDecimalPointWithinTheValueLength()
+    {
+        var collection = new IniModifierCollection();
+
+        AddSngModifier(collection, "delay", "100.5", ModifierType.Delay, 3);
+
+        Assert.That(collection.Extract("delay", out long delay), Is.True);
+        Assert.That(delay, Is.EqualTo(100));
+    }
+
     [Test]
     public void Add_KeepsMinusOneInChartSongSection()
     {
