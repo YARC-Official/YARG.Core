@@ -562,7 +562,6 @@ public class SongEntryScanningTests
     [TestCase("100", 100L)]
     [TestCase("-12", -12L)]
     [TestCase("0", 700L)]
-    [TestCase("-1", 700L)]
     public void ScanChart_ReadsDelayWithADecimalPointAsNotSet(string delay, long expected)
     {
         var entry = ScanChartWithIni(
@@ -575,6 +574,22 @@ public class SongEntryScanningTests
         );
 
         Assert.That(entry.SongOffsetMilliseconds, Is.EqualTo(expected));
+    }
+
+    // -1 is a valid delay: the audio plays 1 ms earlier, and the chart's Offset (0.7 seconds) doesn't apply
+    [Test]
+    public void ScanChart_ReadsDelayOfMinusOneAsTheNumberOverChartOffset()
+    {
+        var entry = ScanChartWithIni(
+            """
+            [song]
+            name = Test
+            song_length = 10000
+            delay = -1
+            """
+        );
+
+        Assert.That(entry.SongOffsetMilliseconds, Is.EqualTo(-1L));
     }
 
     [TestCase("100.5")]

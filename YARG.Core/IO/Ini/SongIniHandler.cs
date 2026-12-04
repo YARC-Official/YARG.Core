@@ -72,7 +72,7 @@ namespace YARG.Core.IO.Ini
 
                 { "dance_type",                           new("dance_type", ModifierType.UInt32) },
                 { "date_released",                        new("date_released", ModifierType.String) },
-                { "delay",                                new("delay", ModifierType.Delay) },
+                { "delay",                                new("delay", ModifierType.Delay, allowsNegative: true) },
                 { "diff_band",                            new("diff_band", ModifierType.Int32) },
                 { "diff_bass",                            new("diff_bass", ModifierType.Int32) },
                 { "diff_bass_real",                       new("diff_bass_real", ModifierType.Int32) },
@@ -170,7 +170,7 @@ namespace YARG.Core.IO.Ini
 
                 { "tags",                                 new("tags", ModifierType.String) },
                 { "track",                                new("album_track", ModifierType.Int32) },
-                { "tuning_offset_cents",                  new("tuning_offset_cents", ModifierType.Int16) },
+                { "tuning_offset_cents",                  new("tuning_offset_cents", ModifierType.Int16, allowsNegative: true) },
                 { "tutorial",                             new("tutorial", ModifierType.Bool) },
 
                 { "unlock_completed",                     new("unlock_completed", ModifierType.UInt32) },
@@ -183,7 +183,7 @@ namespace YARG.Core.IO.Ini
                 { "video",                                new("video", ModifierType.String) },
                 { "video_end_time",                       new("video_end_time", ModifierType.Int64) },
                 { "video_loop",                           new("video_loop", ModifierType.Bool) },
-                { "video_start_time",                     new("video_start_time", ModifierType.Int64) },
+                { "video_start_time",                     new("video_start_time", ModifierType.Int64, allowsNegative: true) },
                 { "vocal_character_hint",                 new("vocal_character_hint", ModifierType.String) },
                 { "vocal_gender",                         new("vocal_gender", ModifierType.String) },
                 { "vocal_scroll_speed",                   new("vocal_scroll_speed", ModifierType.Int16) },

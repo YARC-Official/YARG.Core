@@ -142,7 +142,7 @@ public class SongMetadataTests
     }
 
     [Test]
-    public void CreateFromIni_ReadsMinusOneInNumberKeysAsNotSet()
+    public void CreateFromIni_ReadsMinusOneInKeysThatCannotBeNegativeAsNotSet()
     {
         var metadata = CreateMetadataFromSongIni(
             """
@@ -150,8 +150,6 @@ public class SongMetadataTests
             track = 5
             album_track = -1
             playlist_track = -1
-            delay = -1
-            video_start_time = -1
             vocal_scroll_speed = -1
             """
         );
@@ -160,9 +158,26 @@ public class SongMetadataTests
         {
             Assert.That(metadata.AlbumTrack, Is.EqualTo(int.MaxValue));
             Assert.That(metadata.PlaylistTrack, Is.EqualTo(int.MaxValue));
-            Assert.That(metadata.SongOffset, Is.Zero);
-            Assert.That(metadata.Video.Start, Is.Zero);
             Assert.That(metadata.VocalScrollSpeedScalingFactor, Is.Null);
+        }
+    }
+
+    // Negative values are valid in delay and video_start_time, so -1 is the number
+    [Test]
+    public void CreateFromIni_ReadsMinusOneInKeysThatCanBeNegativeAsTheNumber()
+    {
+        var metadata = CreateMetadataFromSongIni(
+            """
+            [song]
+            delay = -1
+            video_start_time = -1
+            """
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(metadata.SongOffset, Is.EqualTo(-1L));
+            Assert.That(metadata.Video.Start, Is.EqualTo(-1L));
         }
     }
 

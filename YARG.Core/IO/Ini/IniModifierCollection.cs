@@ -28,10 +28,15 @@ namespace YARG.Core.IO.Ini
         public readonly string Output;
         public readonly ModifierType Type;
 
-        public IniModifierOutline(string output, ModifierType type)
+        // Whether a negative value is valid in the key (a delay, say), so that -1 is the number -1.
+        // Otherwise -1 in a song.ini or .sng number key means not set.
+        public readonly bool AllowsNegative;
+
+        public IniModifierOutline(string output, ModifierType type, bool allowsNegative = false)
         {
             Output = output;
             Type = type;
+            AllowsNegative = allowsNegative;
         }
     };
 
@@ -72,8 +77,9 @@ namespace YARG.Core.IO.Ini
         public void Add<TChar>(ref YARGTextContainer<TChar> container, in IniModifierOutline outline, bool isChartFile)
             where TChar : unmanaged, IConvertible
         {
-            // In song.ini, -1 in a number key means not set, also over an earlier line of the key
-            if (!isChartFile && IsMinusOne(container, outline.Type))
+            // In song.ini, -1 in a number key means not set, also over an earlier line of the key,
+            // unless the key can be negative
+            if (!isChartFile && IsMinusOne(container, in outline))
             {
                 Remove(in outline);
                 return;
@@ -201,8 +207,8 @@ namespace YARG.Core.IO.Ini
 
         public void AddSng(ref YARGTextContainer<byte> container, int length, in IniModifierOutline outline)
         {
-            // As in song.ini, -1 in a number key means not set
-            if (IsMinusOne(container, outline.Type))
+            // As in song.ini, -1 in a number key means not set, unless the key can be negative
+            if (IsMinusOne(container, in outline))
             {
                 Remove(in outline);
                 return;
@@ -327,12 +333,17 @@ namespace YARG.Core.IO.Ini
 
         /// <summary>
         /// Whether a whole-number value is -1, which in song.ini and .sng metadata means not set,
-        /// as if the key weren't there.
+        /// as if the key weren't there. A key that can be negative reads -1 as the number.
         /// </summary>
-        private static bool IsMinusOne<TChar>(YARGTextContainer<TChar> text, ModifierType type)
+        private static bool IsMinusOne<TChar>(YARGTextContainer<TChar> text, in IniModifierOutline outline)
             where TChar : unmanaged, IConvertible
         {
-            switch (type)
+            if (outline.AllowsNegative)
+            {
+                return false;
+            }
+
+            switch (outline.Type)
             {
                 case ModifierType.UInt64:
                 case ModifierType.Int64:
