@@ -46,7 +46,7 @@ namespace YARG.Core.Replays
         /// to where a replay may no longer simulate accurately what was originally performed.
         /// Also update the replay-engine pairs in the "Menu.History.ReplayVersions" localization keys.
         /// </remarks>
-        public const int ENGINE_VERSION = 8;
+        public const int ENGINE_VERSION = 9;
 
         public static (ReplayReadResult Result, ReplayInfo Info, ReplayData Data) TryDeserialize(string path, ReplayReadOptions replayOptions)
         {

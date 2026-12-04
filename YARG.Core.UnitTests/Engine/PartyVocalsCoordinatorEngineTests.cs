@@ -211,6 +211,35 @@ public sealed class PartyVocalsCoordinatorEngineTests
         return sync;
     }
 
+    [Test]
+    public void CooperativePhraseCreditIsIndependentOfUpdatesBetweenMicrophoneInputs()
+    {
+        var parts = new List<VocalsPart> { CreateVocalsPart(true) };
+        AddPhrase(parts[0], 0, 960, 60);
+        AddPhrase(parts[0], 960, 960, 60);
+
+        (uint ticks, int score) Play(bool extraUpdates)
+        {
+            var engine = new PartyVocalsCoordinatorEngine(parts[0].CloneAsInstrumentDifficulty(),
+                parts, CreateSyncTrack(), EngineParams, false, 2, useSharedDirectCredit: true);
+            engine.Update(0.99);
+            if (extraUpdates)
+            {
+                engine.Update(1.0006);
+                engine.Update(1.002);
+            }
+            var pitch = new GameInput(1.022, PartyVocalsInput.Pack(1, VocalsAction.Pitch), 60f);
+            engine.QueueInput(ref pitch);
+            engine.Update(pitch.Time);
+            engine.Update(2.1);
+            return (engine.EngineStats.TicksHit, engine.EngineStats.TotalScore);
+        }
+
+        var fine = Play(true);
+        Assert.That(fine.ticks, Is.Positive);
+        Assert.That(Play(false), Is.EqualTo(fine));
+    }
+
     private static void AddPhrase(VocalsPart part, uint tickOffset, uint tickLength, int midiPitch)
     {
         var note = new VocalNote(NoteFlags.None, false, 0.0, 2.0, tickOffset, tickLength);

@@ -55,7 +55,7 @@ public class VocalReplayCodecCompatibilityTests
             Assert.That(session.MicCount, Is.EqualTo(count));
             Assert.That(session.Recording.Scoring, Is.EqualTo(VocalScoringRules.Cooperative));
             Assert.That(session.Recording.OriginReplayVersion, Is.EqualTo(21));
-            Assert.That(session.Recording.OriginEngineVersion, Is.EqualTo(8));
+            Assert.That(session.Recording.OriginEngineVersion, Is.EqualTo(ReplayIO.ENGINE_VERSION));
             Assert.That(session.Recording.OriginProfileVersion, Is.EqualTo(YargProfile.PROFILE_VERSION));
             Assert.That(InputBits(restored), Is.EqualTo(InputBits(initial)));
         }
@@ -201,7 +201,7 @@ public class VocalReplayCodecCompatibilityTests
                 var (readResult, info, restored) = ReplayIO.TryDeserialize(saved.FilePath, default);
                 Assert.That(readResult, Is.EqualTo(ReplayReadResult.Valid));
                 Assert.That(info.ReplayVersion, Is.EqualTo(21));
-                Assert.That(info.EngineVersion, Is.EqualTo(8));
+                Assert.That(info.EngineVersion, Is.EqualTo(ReplayIO.ENGINE_VERSION));
                 var analyzed = ReplayAnalyzer.AnalyzeReplay(chart, info, restored, UpdateTimes());
                 var manager = new EngineManager();
 

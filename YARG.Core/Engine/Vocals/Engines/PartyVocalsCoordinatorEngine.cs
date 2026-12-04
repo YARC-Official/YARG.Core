@@ -164,6 +164,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             bool useSharedDirectCredit = false)
             : base(noteTrack, syncTrack, engineParameters, isBot)
         {
+            SchedulePhraseEnds = useSharedDirectCredit;
             int partCount = allParts.Count;
 
             _micCount = micCount;
@@ -244,7 +245,8 @@ namespace YARG.Core.Engine.Vocals.Engines
                     engineParameters,
                     isBot,
                     botPartIndex: i,
-                    isSubEngine: true);
+                    isSubEngine: true,
+                    schedulePhraseEnds: useSharedDirectCredit);
             }
 
             for (int j = 0; j < partCount; j++)
@@ -543,7 +545,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             }
 
             // Check for end of phrase
-            if (CurrentTick > phrase.TickEnd)
+            if (HasPhraseEnded(phrase))
             {
                 bool isLastPhrase = NoteIndex == Notes.Count - 1;
 

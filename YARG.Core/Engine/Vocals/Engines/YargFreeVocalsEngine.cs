@@ -78,13 +78,15 @@ namespace YARG.Core.Engine.Vocals.Engines
             VocalsEngineParameters engineParameters,
             bool isBot,
             int botPartIndex = 0,
-            bool isSubEngine = false)
+            bool isSubEngine = false,
+            bool schedulePhraseEnds = false)
             : base(primaryChart, syncTrack, engineParameters, isBot)
         {
             // As a PartyVocalsCoordinatorEngine sub-engine, this instance shares its
             // note objects with the coordinator (and the other mics). It is not
             // authoritative for star power, so it must not strip SP flags on a miss —
             // otherwise one mic's miss clears SP from a phrase the coordinator hit.
+            SchedulePhraseEnds = schedulePhraseEnds;
             StripStarPowerOnMiss = !isSubEngine;
 
             _allParts = allParts;
@@ -234,7 +236,7 @@ namespace YARG.Core.Engine.Vocals.Engines
                 _lastTickPartDeltas[j] = _singleMicPartHits[j] - prevHits[j];
 
             // Check for the end of a phrase
-            if (CurrentTick > phrase.TickEnd)
+            if (HasPhraseEnded(phrase))
             {
                 bool hasNotes = PhraseTicksTotal.Value != 0;
                 bool isLastPhrase = NoteIndex == Notes.Count - 1;
