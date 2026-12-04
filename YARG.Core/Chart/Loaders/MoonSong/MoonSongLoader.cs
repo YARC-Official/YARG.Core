@@ -246,9 +246,65 @@ namespace YARG.Core.Chart
             }
 
             SetPhraseFlags(notes, moonChart.specialPhrases);
+            SetCodaEndFlags(notes, moonChart.notes);
 
             notes.TrimExcess();
             return notes;
+        }
+
+        /// <summary>
+        /// Flags the chord that ends each coda. MidReader flags the coda's last note as written, and that note keeps
+        /// the flag when it stays on its own tick. When chord snapping moves it into the chord before it, it takes
+        /// that chord's flags instead, and the difficulty can leave it out, such as a double kick below Expert+, so
+        /// no note would end the coda. The chord it ends up in, or the chord before it when it's left out, is the last
+        /// chord at or before its written tick, so that chord takes the flag.
+        /// </summary>
+        private void SetCodaEndFlags<TNote>(List<TNote> notes, List<MoonNote> moonNotes)
+            where TNote : Note<TNote>
+        {
+            // MidReader flags a coda end only when the song has a coda
+            if (_codaTicks.Count == 0)
+            {
+                return;
+            }
+
+            int noteIndex = -1;
+            foreach (var moonNote in moonNotes)
+            {
+                if ((moonNote.flags & MoonNote.Flags.CodaEnd) == 0)
+                {
+                    continue;
+                }
+
+                while (noteIndex + 1 < notes.Count && notes[noteIndex + 1].Tick <= moonNote.tick)
+                {
+                    noteIndex++;
+                }
+
+                if (noteIndex < 0 || ChordHasFlag(notes[noteIndex], NoteFlags.CodaEnd))
+                {
+                    continue;
+                }
+
+                foreach (var chordNote in notes[noteIndex].AllNotes)
+                {
+                    chordNote.ActivateFlag(NoteFlags.CodaEnd);
+                }
+            }
+        }
+
+        private static bool ChordHasFlag<TNote>(TNote chord, NoteFlags flag)
+            where TNote : Note<TNote>
+        {
+            foreach (var chordNote in chord.AllNotes)
+            {
+                if ((chordNote.Flags & flag) != 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -424,7 +480,7 @@ namespace YARG.Core.Chart
             }
 
             // Coda End (this one is weird because creating a MoonPhrase from text events seems hard so we set the flag
-            // in postproc)
+            // in postproc). When the note snaps or is left out, SetCodaEndFlags flags the chord it ends up in instead
             if ((moonNote.flags & MoonNote.Flags.CodaEnd) != 0)
             {
                 flags |= NoteFlags.CodaEnd;
