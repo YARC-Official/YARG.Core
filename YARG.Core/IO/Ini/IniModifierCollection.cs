@@ -19,6 +19,8 @@ namespace YARG.Core.IO.Ini
         Float,
         Double,
         Int64Array,
+        // Whole milliseconds like Int64, except that a value with a decimal point is not set
+        Delay,
     };
 
     public readonly struct IniModifierOutline
@@ -77,6 +79,14 @@ namespace YARG.Core.IO.Ini
                 return;
             }
 
+            // Clone Hero reads a delay with a decimal point as seconds and a scanner as milliseconds,
+            // so it is not set and [Song]'s Offset applies
+            if (outline.Type == ModifierType.Delay && HasDecimalPoint(container, container.Length - container.Position))
+            {
+                Remove(in outline);
+                return;
+            }
+
             switch (outline.Type)
             {
                 case ModifierType.String:
@@ -94,6 +104,7 @@ namespace YARG.Core.IO.Ini
                         break;
                     }
                 case ModifierType.Int64:
+                case ModifierType.Delay:
                     {
                         if (!YARGTextReader.TryExtract(ref container, out long value))
                         {
@@ -197,6 +208,12 @@ namespace YARG.Core.IO.Ini
                 return;
             }
 
+            if (outline.Type == ModifierType.Delay && HasDecimalPoint(container, length))
+            {
+                Remove(in outline);
+                return;
+            }
+
             switch (outline.Type)
             {
                 case ModifierType.String:
@@ -217,6 +234,7 @@ namespace YARG.Core.IO.Ini
                         break;
                     }
                 case ModifierType.Int64:
+                case ModifierType.Delay:
                     {
                         if (!YARGTextReader.TryExtract(ref container, out long value))
                         {
@@ -318,6 +336,7 @@ namespace YARG.Core.IO.Ini
             {
                 case ModifierType.UInt64:
                 case ModifierType.Int64:
+                case ModifierType.Delay:
                 case ModifierType.UInt32:
                 case ModifierType.Int32:
                 case ModifierType.UInt16:
@@ -329,12 +348,33 @@ namespace YARG.Core.IO.Ini
             }
         }
 
+        // Whether the value's text, up to the end of its line or the given length, has a decimal point
+        private static bool HasDecimalPoint<TChar>(YARGTextContainer<TChar> text, int length)
+            where TChar : unmanaged, IConvertible
+        {
+            var span = text.GetSpanOfRemainder();
+            for (int i = 0; i < span.Length && i < length; ++i)
+            {
+                int ch = span[i].ToInt32(null);
+                if (ch == '\n' || ch == '\r')
+                {
+                    break;
+                }
+                if (ch == '.')
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private void Remove(in IniModifierOutline outline)
         {
             switch (outline.Type)
             {
                 case ModifierType.UInt64: _uint64s?.Remove(outline.Output); break;
-                case ModifierType.Int64:  _int64s?.Remove(outline.Output);  break;
+                case ModifierType.Int64:
+                case ModifierType.Delay:  _int64s?.Remove(outline.Output);  break;
                 case ModifierType.UInt32: _uint32s?.Remove(outline.Output); break;
                 case ModifierType.Int32:  _int32s?.Remove(outline.Output);  break;
                 case ModifierType.UInt16: _uint16s?.Remove(outline.Output); break;

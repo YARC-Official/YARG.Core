@@ -170,12 +170,12 @@ public class SongMetadataTests
     public void FillFromIni_PrefersNonZeroDelayAndFallsBackToDelaySecondsWhenDelayIsZero()
     {
         var explicitDelay = SongMetadata.CreateFromIni(CreateModifiers(
-            ("delay", "500", ModifierType.Int64),
+            ("delay", "500", ModifierType.Delay),
             ("delay_seconds", "3.5", ModifierType.Double)
         ));
 
         var fallbackDelay = SongMetadata.CreateFromIni(CreateModifiers(
-            ("delay", "0", ModifierType.Int64),
+            ("delay", "0", ModifierType.Delay),
             ("delay_seconds", "3.5", ModifierType.Double)
         ));
 
