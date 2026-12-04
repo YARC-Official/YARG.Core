@@ -240,6 +240,151 @@ namespace YARG.Core.UnitTests.Parsing
             Assert.That(notes, Is.EqualTo(new[] { (100u, (int) FourLaneDrumPad.Kick, false) }));
         }
 
+        private const NoteFlags PHRASE_FLAGS = NoteFlags.StarPower | NoteFlags.StarPowerStart | NoteFlags.StarPowerEnd
+            | NoteFlags.Solo | NoteFlags.SoloStart | NoteFlags.SoloEnd;
+
+        private static (NoteFlags inPhrase, NoteFlags start, NoteFlags end) GetFlagsOf(PhraseType phraseType)
+        {
+            return phraseType switch
+            {
+                PhraseType.StarPower => (NoteFlags.StarPower, NoteFlags.StarPowerStart, NoteFlags.StarPowerEnd),
+                PhraseType.Solo      => (NoteFlags.Solo, NoteFlags.SoloStart, NoteFlags.SoloEnd),
+                _ => throw new ArgumentOutOfRangeException(nameof(phraseType)),
+            };
+        }
+
+        private static void AddPhrase(MoonSong song, MoonSong.MoonInstrument instrument, uint tick, uint length,
+            PhraseType phraseType)
+        {
+            var moonPhraseType = phraseType switch
+            {
+                PhraseType.StarPower => MoonPhrase.Type.Starpower,
+                PhraseType.Solo      => MoonPhrase.Type.Solo,
+                _ => throw new ArgumentOutOfRangeException(nameof(phraseType)),
+            };
+            song.GetChart(instrument, MoonSong.Difficulty.Expert).Add(new MoonPhrase(tick, length, moonPhraseType));
+        }
+
+        // Each note's tick and its star power and solo flags, chord by chord
+        private static List<(uint tick, NoteFlags flags)> GetPhraseFlags<TNote>(List<TNote> chords)
+            where TNote : Note<TNote>
+        {
+            var flags = new List<(uint tick, NoteFlags flags)>();
+            foreach (var chord in chords)
+            {
+                foreach (var note in chord.AllNotes)
+                {
+                    flags.Add((note.Tick, note.Flags & PHRASE_FLAGS));
+                }
+            }
+
+            return flags;
+        }
+
+        [TestCase(PhraseType.StarPower)]
+        [TestCase(PhraseType.Solo)]
+        public void PhraseWhoseLastNoteSnaps_EndsOnTheChordItSnapsInto(PhraseType phraseType)
+        {
+            // The phrase's last note, the red at 105, snaps into the green at 100
+            var song = CreateSongWithNotes(
+                (0, MoonNote.GuitarFret.Green, 0),
+                (100, MoonNote.GuitarFret.Green, 0),
+                (105, MoonNote.GuitarFret.Red, 0),
+                (200, MoonNote.GuitarFret.Green, 0));
+            AddPhrase(song, MoonSong.MoonInstrument.Guitar, 0, 192, phraseType);
+
+            var notes = LoadExpertGuitar(song, 10);
+
+            var (inPhrase, start, end) = GetFlagsOf(phraseType);
+            Assert.That(GetPhraseFlags(notes), Is.EqualTo(new[]
+            {
+                (0u, inPhrase | start),
+                (100u, inPhrase | end),
+                (100u, inPhrase | end),
+                (200u, NoteFlags.None),
+            }));
+        }
+
+        [TestCase(PhraseType.StarPower)]
+        [TestCase(PhraseType.Solo)]
+        public void PhraseWhoseFirstNoteSnapsOutOfIt_StartsOnItsNextNote(PhraseType phraseType)
+        {
+            // The phrase's first note, the red at 105, snaps into the green at 100, before the phrase starts
+            var song = CreateSongWithNotes(
+                (100, MoonNote.GuitarFret.Green, 0),
+                (105, MoonNote.GuitarFret.Red, 0),
+                (200, MoonNote.GuitarFret.Green, 0),
+                (300, MoonNote.GuitarFret.Green, 0));
+            AddPhrase(song, MoonSong.MoonInstrument.Guitar, 102, 198, phraseType);
+
+            var notes = LoadExpertGuitar(song, 10);
+
+            var (inPhrase, start, end) = GetFlagsOf(phraseType);
+            Assert.That(GetPhraseFlags(notes), Is.EqualTo(new[]
+            {
+                (100u, NoteFlags.None),
+                (100u, NoteFlags.None),
+                (200u, inPhrase | start | end),
+                (300u, NoteFlags.None),
+            }));
+        }
+
+        [TestCase(Difficulty.Expert, PhraseType.StarPower)]
+        [TestCase(Difficulty.Expert, PhraseType.Solo)]
+        [TestCase(Difficulty.ExpertPlus, PhraseType.StarPower)]
+        public void PhraseWithADoubleKickAloneAtEachEdge_StartsAndEndsOnTheDifficultysNotes(Difficulty difficulty,
+            PhraseType phraseType)
+        {
+            var song = CreateSongWithDrumNotes(
+                (100, MoonNote.DrumPad.Kick, 0, MoonNote.Flags.DoubleKick),
+                (200, MoonNote.DrumPad.Red, 0, MoonNote.Flags.None),
+                (300, MoonNote.DrumPad.Red, 0, MoonNote.Flags.None),
+                (400, MoonNote.DrumPad.Kick, 0, MoonNote.Flags.DoubleKick),
+                (500, MoonNote.DrumPad.Red, 0, MoonNote.Flags.None));
+            AddPhrase(song, MoonSong.MoonInstrument.Drums, 100, 301, phraseType);
+
+            var notes = LoadProDrums(song, 0, difficulty);
+
+            // Below Expert+, the double kicks are left out, so the reds start and end the phrase
+            var (inPhrase, start, end) = GetFlagsOf(phraseType);
+            var expected = difficulty == Difficulty.ExpertPlus
+                ? new[]
+                {
+                    (100u, inPhrase | start),
+                    (200u, inPhrase),
+                    (300u, inPhrase),
+                    (400u, inPhrase | end),
+                    (500u, NoteFlags.None),
+                }
+                : new[]
+                {
+                    (200u, inPhrase | start),
+                    (300u, inPhrase | end),
+                    (500u, NoteFlags.None),
+                };
+            Assert.That(GetPhraseFlags(notes), Is.EqualTo(expected));
+        }
+
+        [TestCase(Difficulty.Expert)]
+        [TestCase(Difficulty.ExpertPlus)]
+        public void DrumNoteSnappedIntoADoubleKick_IsInThePhrasesOfTheChordsTick(Difficulty difficulty)
+        {
+            // The red at 101 snaps into the double kick at 100, before the phrase starts
+            var song = CreateSongWithDrumNotes(
+                (100, MoonNote.DrumPad.Kick, 0, MoonNote.Flags.DoubleKick),
+                (101, MoonNote.DrumPad.Red, 0, MoonNote.Flags.None),
+                (200, MoonNote.DrumPad.Red, 0, MoonNote.Flags.None));
+            AddPhrase(song, MoonSong.MoonInstrument.Drums, 101, 199, PhraseType.StarPower);
+
+            var notes = LoadProDrums(song, 2, difficulty);
+
+            const NoteFlags phrase = NoteFlags.StarPower | NoteFlags.StarPowerStart | NoteFlags.StarPowerEnd;
+            var expected = difficulty == Difficulty.ExpertPlus
+                ? new[] { (100u, NoteFlags.None), (100u, NoteFlags.None), (200u, phrase) }
+                : new[] { (100u, NoteFlags.None), (200u, phrase) };
+            Assert.That(GetPhraseFlags(notes), Is.EqualTo(expected));
+        }
+
         [TestCase(Difficulty.Expert)]
         [TestCase(Difficulty.ExpertPlus)]
         public void KickAndDoubleKickOnOneTick_ReadAsWithoutSnapping(Difficulty difficulty)

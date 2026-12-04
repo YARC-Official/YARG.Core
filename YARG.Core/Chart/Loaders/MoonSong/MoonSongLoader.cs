@@ -245,8 +245,86 @@ namespace YARG.Core.Chart
                 }
             }
 
+            SetPhraseFlags(notes, moonChart.specialPhrases);
+
             notes.TrimExcess();
             return notes;
+        }
+
+        /// <summary>
+        /// Flags the notes in star power phrases and solos, and the notes that start and end them. This runs on the
+        /// notes as they end up, after chord snapping has moved notes into the chords before them and the difficulty
+        /// has left notes out, such as a double kick below Expert+, as Clone Hero does. Flagging the notes as written
+        /// would leave a phrase with no start or end note when its first or last note is moved or left out, so its
+        /// star power would never be awarded, or its solo would never end.
+        /// </summary>
+        private void SetPhraseFlags<TNote>(List<TNote> notes, List<MoonPhrase> moonPhrases)
+            where TNote : Note<TNote>
+        {
+            int moonPhraseIndex = 0;
+            var currentPhrases = new CurrentPhrases();
+
+            for (int i = 0; i < notes.Count; i++)
+            {
+                var note = notes[i];
+                var previous = i > 0 ? notes[i - 1] : null;
+                var next = i + 1 < notes.Count ? notes[i + 1] : null;
+
+                // Keep track of active special phrases, as GetNotes does
+                while (moonPhraseIndex < moonPhrases.Count)
+                {
+                    var moonPhrase = moonPhrases[moonPhraseIndex];
+                    if (moonPhrase.tick > note.Tick)
+                        break;
+
+                    currentPhrases[moonPhrase.type] = moonPhrase;
+                    moonPhraseIndex++;
+                }
+
+                var flags = NoteFlags.None;
+
+                // Star power
+                if (currentPhrases.TryGetValue(MoonPhrase.Type.Starpower, out var starPower) && IsTickInPhrase(note.Tick, starPower, inclusiveEnd: false))
+                {
+                    flags |= NoteFlags.StarPower;
+
+                    if (previous == null || !IsTickInPhrase(previous.Tick, starPower, inclusiveEnd: false))
+                    {
+                        flags |= NoteFlags.StarPowerStart;
+                    }
+
+                    if (next == null || !IsTickInPhrase(next.Tick, starPower, inclusiveEnd: false))
+                    {
+                        flags |= NoteFlags.StarPowerEnd;
+                    }
+                }
+
+                // Solos
+                if (currentPhrases.TryGetValue(MoonPhrase.Type.Solo, out var solo) && IsTickInPhrase(note.Tick, solo, inclusiveEnd: _inclusiveSoloBoundary))
+                {
+                    flags |= NoteFlags.Solo;
+
+                    if (previous == null || !IsTickInPhrase(previous.Tick, solo, inclusiveEnd: _inclusiveSoloBoundary))
+                    {
+                        flags |= NoteFlags.SoloStart;
+                    }
+
+                    if (next == null || !IsTickInPhrase(next.Tick, solo, inclusiveEnd: _inclusiveSoloBoundary))
+                    {
+                        flags |= NoteFlags.SoloEnd;
+                    }
+                }
+
+                if (flags == NoteFlags.None)
+                {
+                    continue;
+                }
+
+                foreach (var chordNote in note.AllNotes)
+                {
+                    chordNote.ActivateFlag(flags);
+                }
+            }
         }
 
         private List<Phrase> GetPhrases(MoonChart moonChart, ValidatePhraseDelegate? validatePhrase = null)
@@ -334,40 +412,7 @@ namespace YARG.Core.Chart
         {
             var flags = NoteFlags.None;
 
-            var previous = moonNote.PreviousSeperateMoonNote;
-            var next = moonNote.NextSeperateMoonNote;
-
-            // Star power
-            if (currentPhrases.TryGetValue(MoonPhrase.Type.Starpower, out var starPower) && IsEventInPhrase(moonNote, starPower, inclusiveEnd: false))
-            {
-                flags |= NoteFlags.StarPower;
-
-                if (previous == null || !IsEventInPhrase(previous, starPower, inclusiveEnd: false))
-                {
-                    flags |= NoteFlags.StarPowerStart;
-                }
-
-                if (next == null || !IsEventInPhrase(next, starPower, inclusiveEnd: false))
-                {
-                    flags |= NoteFlags.StarPowerEnd;
-                }
-            }
-
-            // Solos
-            if (currentPhrases.TryGetValue(MoonPhrase.Type.Solo, out var solo) && IsEventInPhrase(moonNote, solo, inclusiveEnd: _inclusiveSoloBoundary))
-            {
-                flags |= NoteFlags.Solo;
-
-                if (previous == null || !IsEventInPhrase(previous, solo, inclusiveEnd: _inclusiveSoloBoundary))
-                {
-                    flags |= NoteFlags.SoloStart;
-                }
-
-                if (next == null || !IsEventInPhrase(next, solo, inclusiveEnd: _inclusiveSoloBoundary))
-                {
-                    flags |= NoteFlags.SoloEnd;
-                }
-            }
+            // Star power and solos are flagged by SetPhraseFlags, on the notes as they end up
 
             // Big Rock Ending
             // End-inclusive: a note charted on the exact tick where the BRE ends is still
@@ -515,14 +560,19 @@ namespace YARG.Core.Chart
                 return false;
             }
 
+            return IsTickInPhrase(songObj.tick, phrase, inclusiveEnd);
+        }
+
+        private static bool IsTickInPhrase(uint tick, MoonPhrase phrase, bool inclusiveEnd)
+        {
             // Ensure 0-length phrases still take effect
             // (e.g. the SP phrases at the end of ExileLord - Hellidox)
             if (phrase.length == 0)
-                return songObj.tick == phrase.tick;
+                return tick == phrase.tick;
 
             return inclusiveEnd
-                ? phrase.tick <= songObj.tick && songObj.tick <= (phrase.tick + phrase.length)
-                : phrase.tick <= songObj.tick && songObj.tick <  (phrase.tick + phrase.length);
+                ? phrase.tick <= tick && tick <= (phrase.tick + phrase.length)
+                : phrase.tick <= tick && tick <  (phrase.tick + phrase.length);
         }
 
         // REMOVED: IsNoteClosestToEndOfPhrase
