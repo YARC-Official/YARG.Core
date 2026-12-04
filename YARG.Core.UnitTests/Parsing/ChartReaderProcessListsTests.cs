@@ -613,7 +613,7 @@ namespace YARG.Core.UnitTests.Parsing
         [Test]
         public void StarPower_TwoPhrasesOnOneTickAroundAnotherPhrase_BecomeOnePhraseToTheFurthestEnd()
         {
-            // The versus phrase between them keeps the second from replacing the first as it's read
+            // Another phrase is written between them
             var chartText = ChartText.Chart(
                 ChartText.SongSection(),
                 ChartText.SyncSection(),
@@ -638,6 +638,37 @@ namespace YARG.Core.UnitTests.Parsing
                     (0u, NoteFlags.StarPower | NoteFlags.StarPowerStart),
                     (192u, NoteFlags.StarPower | NoteFlags.StarPowerEnd),
                     (384u, NoteFlags.None),
+                }));
+            }
+        }
+
+        [TestCase("S 2 336", "S 2 144", Description = "The longer phrase is written first")]
+        [TestCase("S 2 144", "S 2 336", Description = "The longer phrase is written last")]
+        public void StarPower_TwoPhrasesOnOneTickBackToBack_KeepTheLongerPhrase(string first, string second)
+        {
+            var chartText = ChartText.Chart(
+                ChartText.SongSection(),
+                ChartText.SyncSection(),
+                ChartText.Section("ExpertSingle",
+                    "576 = N 0 0",
+                    $"576 = {first}",
+                    $"576 = {second}",
+                    "720 = N 1 0",
+                    "912 = N 2 0"));
+
+            var expert = LoadFiveFretGuitarTrack(chartText).GetDifficulty(YargDifficulty.Expert);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(PhrasesOf(expert, PhraseType.StarPower), Is.EqualTo(new[]
+                {
+                    (576u, 336u),
+                }));
+                Assert.That(FlagsOf(expert, STAR_POWER_FLAGS), Is.EqualTo(new[]
+                {
+                    (576u, NoteFlags.StarPower | NoteFlags.StarPowerStart),
+                    (720u, NoteFlags.StarPower | NoteFlags.StarPowerEnd),
+                    (912u, NoteFlags.None),
                 }));
             }
         }
