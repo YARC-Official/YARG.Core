@@ -23,13 +23,13 @@ public class HarmonyPhraseStartTests
         var harmony = SongChart.FromMidi(ParseSettings.Default_Midi, midi).Harmony;
         var lead = harmony.Parts[0].NotePhrases;
         Assert.That(lead.Select(phrase => (phrase.Tick, phrase.TickEnd)),
-            Is.EqualTo(new[] { (0u, 60u), (90u, 360u), (360u, 600u) }));
+            Is.EqualTo(new[] { (0u, 60u), (60u, 360u), (360u, 600u) }));
 
         for (int partIndex = 1; partIndex <= 2; partIndex++)
         {
             var part = harmony.Parts[partIndex];
             var phrase = part.NotePhrases[0];
-            Assert.That((phrase.Tick, phrase.TickEnd), Is.EqualTo((90u, 360u)));
+            Assert.That((phrase.Tick, phrase.TickEnd), Is.EqualTo((60u, 360u)));
             Assert.That(phrase.PhraseParentNote.IsStarPower, Is.True);
             Assert.That(part.OtherPhrases.Single(p => p.Type == PhraseType.StarPower).Tick, Is.EqualTo(120u));
             var sustain = phrase.PhraseParentNote.ChildNotes.Single();
@@ -42,7 +42,7 @@ public class HarmonyPhraseStartTests
     }
 
     [Test]
-    public void HarmonyTailExtendsPreviousPhraseOnlyThroughTheSlide()
+    public void HarmonyGapNotesBelongToNextPhraseWithoutExtendingPreviousEnd()
     {
         var lead = Track("HARM1", (0, 2085, 105), (0, 2085, 116), (1785, 105, 63), (1920, 90, 62),
             (2100, 180, 63), (2415, 75, 58), (2610, 60, 51), (2805, 1000, 105), (2835, 105, 50));
@@ -62,18 +62,20 @@ public class HarmonyPhraseStartTests
         var harmony = SongChart.FromMidi(ParseSettings.Default_Midi, midi).Harmony;
         var phrases = harmony.Parts[0].NotePhrases;
         Assert.That(phrases.Select(phrase => (phrase.Tick, phrase.TickEnd)),
-            Is.EqualTo(new[] { (0u, 2670u), (2805u, 3805u) }));
+            Is.EqualTo(new[] { (0u, 2085u), (2085u, 3805u) }));
         var notes = phrases[0].PhraseParentNote.ChildNotes;
-        Assert.That(notes.Select(note => note.Tick), Is.EqualTo(new[] { 1785u, 1920u, 2100u, 2415u }));
-        Assert.That(notes[^1].ChildNotes.Single().Tick, Is.EqualTo(2610u));
-        Assert.That(notes[^1].TotalTickEnd, Is.EqualTo(2670u));
-        Assert.That(harmony.Parts[1].NotePhrases.Single().TickEnd, Is.EqualTo(2670u));
+        Assert.That(notes.Select(note => note.Tick), Is.EqualTo(new[] { 1785u, 1920u }));
+        var nextNotes = phrases[1].PhraseParentNote.ChildNotes;
+        Assert.That(nextNotes.Select(note => note.Tick), Is.EqualTo(new[] { 2100u, 2415u, 2835u }));
+        Assert.That(nextNotes[1].ChildNotes.Single().Tick, Is.EqualTo(2610u));
+        Assert.That(nextNotes[1].TotalTickEnd, Is.EqualTo(2670u));
+        Assert.That(harmony.Parts[1].NotePhrases.Single().TickEnd, Is.EqualTo(2085u));
         Assert.That(harmony.Parts[1].OtherPhrases.Single(p => p.Type == PhraseType.StarPower).TickEnd,
             Is.EqualTo(2085u));
     }
 
     [Test]
-    public void HarmonyTailLeavesASeparateNoteLaterInTheGapUnassigned()
+    public void HarmonyIncludesAllGapNotesInTheFollowingPhrase()
     {
         var midi = new MidiFile(new TrackChunk(),
             Track("HARM1", (0, 480, 105), (330, 120, 63), (495, 60, 62), (810, 60, 65),
@@ -84,9 +86,58 @@ public class HarmonyPhraseStartTests
 
         var phrases = SongChart.FromMidi(ParseSettings.Default_Midi, midi).Harmony.Parts[0].NotePhrases;
         Assert.That(phrases.Select(phrase => (phrase.Tick, phrase.TickEnd)),
-            Is.EqualTo(new[] { (0u, 555u), (960u, 1440u) }));
+            Is.EqualTo(new[] { (0u, 480u), (480u, 1440u) }));
+        Assert.That(phrases[1].PhraseParentNote.ChildNotes.Select(note => note.Tick),
+            Is.EqualTo(new[] { 495u, 810u, 990u }));
         Assert.That(phrases.SelectMany(phrase => phrase.PhraseParentNote.ChildNotes).Select(note => note.Tick),
-            Is.EqualTo(new[] { 330u, 495u, 990u }));
+            Is.EqualTo(new[] { 330u, 495u, 810u, 990u }));
+    }
+
+    [Test]
+    public void HarmonyFirstPhraseExtendsToZeroAndDoesNotIncludeNotesAtItsEnd()
+    {
+        var midi = new MidiFile(new TrackChunk(),
+            Track("HARM1", (480, 480, 105), (60, 60, 64), (960, 60, 65)))
+        {
+            TimeDivision = new TicksPerQuarterNoteTimeDivision(480)
+        };
+
+        var phrase = SongChart.FromMidi(ParseSettings.Default_Midi, midi).Harmony.Parts[0].NotePhrases.Single();
+        Assert.That((phrase.Tick, phrase.TickEnd), Is.EqualTo((0u, 960u)));
+        Assert.That(phrase.PhraseParentNote.ChildNotes.Single().Tick, Is.EqualTo(60u));
+    }
+
+    [Test]
+    public void MovingStartsOntoOtherAuthoredStartsPreservesAllOverdriveMarkers()
+    {
+        var midi = new MidiFile(new TrackChunk(),
+            Track("HARM1", (0, 480, 105), (0, 480, 116), (60, 60, 64),
+                (480, 480, 105), (480, 480, 116), (540, 60, 65),
+                (1440, 480, 105), (1440, 480, 116), (1500, 60, 67)))
+        {
+            TimeDivision = new TicksPerQuarterNoteTimeDivision(480)
+        };
+
+        var part = SongChart.FromMidi(ParseSettings.Default_Midi, midi).Harmony.Parts[0];
+        Assert.That(part.OtherPhrases.Where(p => p.Type == PhraseType.StarPower).Select(p => p.Tick),
+            Is.EqualTo(new[] { 0u, 480u, 1440u }));
+        Assert.That(part.NotePhrases.All(p => p.PhraseParentNote.IsStarPower), Is.True);
+    }
+
+    [Test]
+    public void OverlappingAuthoredMarkersStillMeetAtThePreviousEnd()
+    {
+        var midi = new MidiFile(new TrackChunk(),
+            Track("HARM1", (0, 480, 105), (240, 720, 106), (300, 60, 64), (600, 60, 65)))
+        {
+            TimeDivision = new TicksPerQuarterNoteTimeDivision(480)
+        };
+
+        var phrases = SongChart.FromMidi(ParseSettings.Default_Midi, midi).Harmony.Parts[0].NotePhrases;
+        Assert.That(phrases.Select(p => (p.Tick, p.TickEnd)),
+            Is.EqualTo(new[] { (0u, 480u), (480u, 960u) }));
+        Assert.That(phrases.Select(p => p.PhraseParentNote.ChildNotes.Single().Tick),
+            Is.EqualTo(new[] { 300u, 600u }));
     }
 
     private static TrackChunk Track(string name, params (long Tick, long Length, byte Pitch)[] notes)

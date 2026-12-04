@@ -1,4 +1,16 @@
 {
+  "profile-v10-venue.bin": {
+    "writer": "09d6eadf5247b071dff1e36cf15641dd83ea564d",
+    "sha256": "062ea6d649291904ebf262ce9d0ff155bb518022dfd4dafac2ff455fc41b9409"
+  },
+  "profile-v10-vocals.bin": {
+    "writer": "bcb5f118f156a3fc1ccd8f5fcfb5bd7ad15ff00e",
+    "sha256": "725891044f604f36d12b4209a651a8eb334c88cd1f6a4597a71754ae0a791e19"
+  },
+  "profile-v11-menu.bin": {
+    "writer": "cf10a85b8523ea2c7978b9123d2661cb5e2cc2f5",
+    "sha256": "f76ad4e9f7fb9e79a67c7808da0bb1483d881dfcc719f9eac4893418b0a0d8aa"
+  },
   "profile-v5-harm3.bin": {
     "writer": "84ce328459c1379bdb6077a92c538dca4247df7c",
     "sha256": "67a83602a27997fdfd4855994d8a1cb260f927cccdaaee25bb686b8a93ddacba"

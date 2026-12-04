@@ -61,6 +61,15 @@ namespace YARG.Core.Replays
         public ReplayInfo(string path, FixedArrayStream stream)
             : this(path, ref stream) {}
 
+        /// <summary>
+        /// Reads metadata serialized in the current cache's layout while retaining the replay file's version.
+        /// </summary>
+        public ReplayInfo(string path, ref FixedArrayStream stream, int sourceReplayVersion)
+            : this(path, ref stream)
+        {
+            ReplayVersion = sourceReplayVersion;
+        }
+
         public ReplayInfo(string path, ref FixedArrayStream stream)
         {
             FilePath = path;

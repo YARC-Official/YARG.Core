@@ -48,7 +48,7 @@ namespace YARG.Core.Replays
                 throw new Exception("RPFM tag not found");
             }
 
-            Profile = new YargProfile(ref stream);
+            Profile = new YargProfile(ref stream, version);
             switch (Profile.GameMode)
             {
                 case GameMode.FiveFretGuitar:

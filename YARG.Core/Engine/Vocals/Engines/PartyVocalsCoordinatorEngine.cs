@@ -262,7 +262,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             _subEngines[0].OnSing += singing => OnSing?.Invoke(singing);
             _subEngines[0].OnHit += hit => OnHit?.Invoke(hit);
 
-            GetWaitCountdowns(PartyVocalsCountdownNotes.ExcludingPercussion(allParts.ToList()));
+            WaitCountdowns = VocalsCountdownNotes.BuildFromParts(allParts, SyncTrack, Codas);
         }
 
         public override void Reset(bool keepCurrentButtons = false)

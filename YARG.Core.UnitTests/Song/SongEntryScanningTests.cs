@@ -198,11 +198,52 @@ public class SongEntryScanningTests
                 Is.EqualTo(expectedMask != 0));
             if (scenario is "pickup" or "zero-pickup")
             {
-                Assert.That(chart.Harmony.Parts[2].NotePhrases[0].Tick, Is.EqualTo(5u));
+                Assert.That(chart.Harmony.Parts[2].NotePhrases[0].Tick, Is.Zero);
                 Assert.That(chart.Harmony.Parts[2].NotePhrases[0].PhraseParentNote.ChildNotes[0].HarmonyPart,
                     Is.EqualTo(2));
             }
         }
+    }
+
+    [TestCase("first-pickup", 1)]
+    [TestCase("gap-pickup", 1)]
+    [TestCase("after-final-end", 0)]
+    public void HarmonyAndSoloUseTheirOwnPhraseBoundaries(string scenario, int expectedHarmony)
+    {
+        var bytes = WriteMidi(MakeSyncTrack(), MakePickupTrack("HARM1", scenario),
+            MakePickupTrack("PART VOCALS", scenario));
+        var (_, parts) = ParseMidi(bytes);
+        using var stream = new MemoryStream(bytes);
+        var chart = SongChart.FromMidi(ParseSettings.Default_Midi, MidFileLoader.LoadMidiFile(stream));
+
+        Assert.That(HarmonyContentMask(chart), Is.EqualTo(expectedHarmony));
+        Assert.That(parts.HarmonyVocals.SubTracks, Is.EqualTo(expectedHarmony));
+        Assert.That(chart.Vocals.Parts[0].NotePhrases, Is.Empty);
+        Assert.That(parts.LeadVocals.IsActive(), Is.False);
+    }
+
+    private static TrackChunk MakePickupTrack(string name, string scenario)
+    {
+        var track = new TrackChunk(new SequenceTrackNameEvent(name));
+        if (scenario == "gap-pickup")
+        {
+            track.Events.Add(new NoteOnEvent((SevenBitNumber) 105, (SevenBitNumber) 100));
+            track.Events.Add(new NoteOffEvent((SevenBitNumber) 105, (SevenBitNumber) 0) { DeltaTime = 10 });
+        }
+        if (scenario == "after-final-end")
+        {
+            track.Events.Add(new NoteOnEvent((SevenBitNumber) 105, (SevenBitNumber) 100));
+            track.Events.Add(new NoteOffEvent((SevenBitNumber) 105, (SevenBitNumber) 0) { DeltaTime = 20 });
+        }
+        track.Events.Add(new NoteOnEvent((SevenBitNumber) 60, (SevenBitNumber) 100)
+            { DeltaTime = scenario == "after-final-end" ? 0 : 5 });
+        track.Events.Add(new NoteOffEvent((SevenBitNumber) 60, (SevenBitNumber) 0) { DeltaTime = 2 });
+        if (scenario != "after-final-end")
+        {
+            track.Events.Add(new NoteOnEvent((SevenBitNumber) 105, (SevenBitNumber) 100) { DeltaTime = 8 });
+            track.Events.Add(new NoteOffEvent((SevenBitNumber) 105, (SevenBitNumber) 0) { DeltaTime = 10 });
+        }
+        return track;
     }
 
     internal static int HarmonyContentMask(SongChart chart) => chart.Harmony.Parts
@@ -215,6 +256,11 @@ public class SongEntryScanningTests
         {
             return WriteMidi(tracks.ToArray());
         }
+        if (scenario == "first-pickup")
+        {
+            tracks.Add(MakePickupTrack("HARM1", scenario));
+            return WriteMidi(tracks.ToArray());
+        }
         var harmony = new List<TrackChunk>();
         var harm1 = new TrackChunk(new SequenceTrackNameEvent("HARM1"));
         if (scenario != "missing")
@@ -222,7 +268,12 @@ public class SongEntryScanningTests
             if (scenario != "empty")
             {
                 byte marker = useVelocityZero ? (byte) 106 : (byte) 105;
-                int startTick = scenario == "late-window-only" ? 30 : 10;
+                int startTick = scenario switch
+                {
+                    "late-window-only" => 40,
+                    "short-window-only" => 0,
+                    _ => 10,
+                };
                 harm1.Events.Add(new NoteOnEvent((SevenBitNumber) marker, (SevenBitNumber) 100) { DeltaTime = startTick });
                 if (scenario != "unmatched")
                 {
@@ -235,7 +286,7 @@ public class SongEntryScanningTests
                 }
             }
             harmony.Add(harm1);
-            if (scenario == "late-window-only")
+            if (scenario is "late-window-only" or "short-window-only")
             {
                 tracks.Add(harm1);
                 return WriteMidi(tracks.ToArray());

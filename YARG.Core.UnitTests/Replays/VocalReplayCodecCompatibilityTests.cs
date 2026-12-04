@@ -35,11 +35,19 @@ public class VocalReplayCodecCompatibilityTests
     public void Format21RoundTripsAllSelectionsAndDeclaredSlots(VocalChartSelection selection, int count)
     {
         var initial = CreateLiveFrame(selection, count);
+        initial.Profile.VenueCharacter = "singer";
+        initial.Profile.VenueInstrument = "microphone";
+        initial.Profile.CanControlMenus = false;
+        initial.Profile.PartyVocalsChartPreference = PartyVocalsChartPreference.Solo;
         var restored = ReadCurrentFrame(WriteFrame(initial));
         var session = VocalReplaySessionResolver.Resolve(new SongChart(480), CurrentInfo(), restored);
 
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(restored.Profile.VenueCharacter, Is.EqualTo("singer"));
+            Assert.That(restored.Profile.VenueInstrument, Is.EqualTo("microphone"));
+            Assert.That(restored.Profile.CanControlMenus, Is.False);
+            Assert.That(restored.Profile.PartyVocalsChartPreference, Is.EqualTo(PartyVocalsChartPreference.Solo));
             Assert.That(restored.Profile.GameMode, Is.EqualTo(GameMode.Vocals));
             Assert.That(restored.Profile.CurrentInstrument, Is.EqualTo(Instrument.PartyVocals));
             Assert.That(session.EffectiveSelection, Is.EqualTo(selection));
@@ -48,7 +56,7 @@ public class VocalReplayCodecCompatibilityTests
             Assert.That(session.Recording.Scoring, Is.EqualTo(VocalScoringRules.Cooperative));
             Assert.That(session.Recording.OriginReplayVersion, Is.EqualTo(21));
             Assert.That(session.Recording.OriginEngineVersion, Is.EqualTo(8));
-            Assert.That(session.Recording.OriginProfileVersion, Is.EqualTo(10));
+            Assert.That(session.Recording.OriginProfileVersion, Is.EqualTo(YargProfile.PROFILE_VERSION));
             Assert.That(InputBits(restored), Is.EqualTo(InputBits(initial)));
         }
     }
@@ -150,7 +158,7 @@ public class VocalReplayCodecCompatibilityTests
         Assert.That(restored.Stats.StarPowerRevives, Is.EqualTo(2));
         Assert.That(restored.EngineParameters.SongSpeed, Is.EqualTo(0.875));
         Assert.That(outgoing.Profile, Is.Not.SameAs(original.Profile));
-        Assert.That(restored.Profile.Version, Is.EqualTo(10));
+        Assert.That(restored.Profile.Version, Is.EqualTo(YargProfile.PROFILE_VERSION));
         Assert.That(restored.RecordedVocalSession!.Recording.OriginProfileVersion, Is.EqualTo(9));
     }
 
@@ -212,7 +220,7 @@ public class VocalReplayCodecCompatibilityTests
                     Assert.That(registered.HarmonyIndex, Is.EqualTo(sessions[slot].Recording.PlaybackIndex));
                     Assert.That(frame.Profile.GameMode, Is.EqualTo(source.Profile.GameMode));
                     Assert.That(frame.Profile.CurrentInstrument, Is.EqualTo(source.Profile.CurrentInstrument));
-                    Assert.That(frame.Profile.Version, Is.EqualTo(10));
+                    Assert.That(frame.Profile.Version, Is.EqualTo(YargProfile.PROFILE_VERSION));
                     Assert.That(parameters.PartyVocalsChartSource, Is.EqualTo(resolved.SourceInstrument));
                     Assert.That(InputBits(frame), Is.EqualTo(InputBits(source)));
                     Assert.That(info.Stats[slot].IsReplayPlayer, Is.EqualTo(pass > 0 || slot > 0));
@@ -405,6 +413,33 @@ public class VocalReplayCodecCompatibilityTests
             Assert.That(stream.Position, Is.EqualTo(bytes.Length));
         }
         AssertFixtureHash(NAME);
+    }
+
+    [TestCase("profile-v10-venue.bin", 19, 10, true)]
+    [TestCase("profile-v11-menu.bin", 19, 11, false)]
+    [TestCase("profile-v10-vocals.bin", 20, 10, true)]
+    [TestCase("profile-v10-vocals.bin", 21, 10, true)]
+    public void ReplayVersionSelectsTheOriginalProfileLayout(string fixture, int replayVersion,
+        int profileVersion, bool canControlMenus)
+    {
+        var bytes = File.ReadAllBytes(FixturePath(fixture));
+        using var buffer = FixedArray<byte>.Alloc(bytes.Length);
+        bytes.AsSpan().CopyTo(buffer.Span);
+        var stream = buffer.ToValueStream();
+        var profile = new YargProfile(ref stream, replayVersion);
+        Assert.That(stream.Position, Is.EqualTo(bytes.Length));
+        Assert.That(profile.Version, Is.EqualTo(profileVersion));
+        Assert.That(profile.CanControlMenus, Is.EqualTo(canControlMenus));
+        if (replayVersion == 19)
+        {
+            Assert.That(profile.VenueCharacter, Is.EqualTo("venue-character"));
+            Assert.That(profile.VenueInstrument, Is.EqualTo("venue-instrument"));
+        }
+        else
+        {
+            Assert.That(profile.PartyVocalsChartPreference, Is.EqualTo(PartyVocalsChartPreference.Solo));
+        }
+        AssertFixtureHash(fixture);
     }
 
     internal static string FixturePath(string name) =>

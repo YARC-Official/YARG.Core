@@ -599,26 +599,13 @@ namespace YARG.Core.Song
                     entry._settings.HopoThreshold = entry._settings.SustainCutoffThreshold;
                 }
 
-                if ((mainCandidates | updateCandidates | upgradeCandidates) != 0)
+                int sparseCandidates = mainCandidates | updateCandidates | upgradeCandidates;
+                if (sparseCandidates != 0)
                 {
+                    // An overlay can supply the scoring windows or replace the original singer.
                     var parseSettings = entry.GetParseSettings();
-                    byte sparseMask = GetSourceSparseHarmonyMask(mainMidi, mainCandidates, in parseSettings);
-                    if (updateMidi != null)
-                    {
-                        sparseMask |= GetSourceSparseHarmonyMask(updateMidi, updateCandidates, in parseSettings);
-                    }
-                    if (upgradeMidi != null)
-                    {
-                        sparseMask |= GetSourceSparseHarmonyMask(upgradeMidi, upgradeCandidates, in parseSettings);
-                    }
-
-                    // An overlay can replace the HARM1 windows or the original singer.
-                    // Confirm newly discovered parts survived the same merge as gameplay.
-                    if (sparseMask != 0 && (updateMidi != null || upgradeMidi != null))
-                    {
-                        sparseMask &= GetMergedSparseHarmonyMask(mainMidi, updateMidi, upgradeMidi, in parseSettings);
-                    }
-                    entry._parts.HarmonyVocals.SubTracks |= sparseMask;
+                    byte loadedMask = GetMergedSparseHarmonyMask(mainMidi, updateMidi, upgradeMidi, in parseSettings);
+                    entry._parts.HarmonyVocals.SubTracks |= (byte) (sparseCandidates & loadedMask);
                 }
 
                 if (!IsValid(in entry._parts))
@@ -671,7 +658,7 @@ namespace YARG.Core.Song
         private static byte GetMergedSparseHarmonyMask(FixedArray<byte> mainMidi, FixedArray<byte>? updateMidi,
             FixedArray<byte>? upgradeMidi, in ParseSettings settings)
         {
-            return GetLoadedAdditionalHarmonyMask(ReadMergedMidi, in settings);
+            return GetLoadedHarmonyMask(ReadMergedMidi, in settings);
 
             MidiFile ReadMergedMidi()
             {
@@ -686,12 +673,6 @@ namespace YARG.Core.Song
                 }
                 return merged;
             }
-        }
-
-        private static byte GetSourceSparseHarmonyMask(FixedArray<byte> bytes, byte candidates, in ParseSettings settings)
-        {
-            return candidates == 0 ? (byte) 0 :
-                (byte) (candidates & GetLoadedAdditionalHarmonyMask(() => ReadRockBandMidi(bytes), in settings));
         }
 
         protected Stream? LoadUpdateMoggStream()

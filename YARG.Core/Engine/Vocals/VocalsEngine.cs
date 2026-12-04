@@ -85,26 +85,12 @@ namespace YARG.Core.Engine.Vocals
         public void BuildCountdownsFromSelectedPart()
         {
             // Vocals selected, build countdowns from solo vocals line only
-            GetWaitCountdowns(Notes);
+            WaitCountdowns = VocalsCountdownNotes.Build(Notes, SyncTrack, Codas);
         }
 
         public void BuildCountdownsFromAllParts(List<VocalsPart> allParts)
         {
-            // Get notes from all available vocals parts
-            var allNotes = new List<VocalNote>();
-
-            for (int p = 0; p < allParts.Count; p++)
-            {
-                allNotes.AddRange(allParts[p].CloneAsInstrumentDifficulty().Notes);
-            }
-
-            if (allParts.Count > 1)
-            {
-                // Sort combined list by Note time
-                allNotes.Sort((a, b) => (int) (a.Tick - b.Tick));
-            }
-
-            GetWaitCountdowns(allNotes);
+            WaitCountdowns = VocalsCountdownNotes.BuildFromParts(allParts, SyncTrack, Codas);
         }
 
         protected override void GenerateQueuedUpdates(double nextTime)

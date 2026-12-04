@@ -60,6 +60,11 @@ fixture covers the three original mode-15 instrument identities and mode-16
 cooperative Solo and Harmony with up to seven declared slots. The version-5
 profile is a standalone fixture for pre-explicit-mode instrument inference.
 
+The two version-10 profile fixtures come from different writers. Upstream
+stored venue fields in format-19 replays, while the multi-mic branch stored
+the vocal chart preference in format-20 replays. The enclosing replay version
+distinguishes those layouts. The version-11 fixture adds the menu-control flag.
+
 The format-9 replay comes from `29928a1a`, which wrote a carry-note byte
 without changing the replay or engine version. An earlier 9/4 archive at
 `13da9b4c` writes no carry byte. On the pinned baseline, its three-input

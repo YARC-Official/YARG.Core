@@ -37,21 +37,15 @@ namespace YARG.Core.Chart
 
         private VocalsTrack LoadHarmonyVocals(Instrument instrument)
         {
-            var charts = new[]
-            {
-                _moonSong.GetChart(MoonSong.MoonInstrument.Harmony1, MoonSong.Difficulty.Expert),
-                _moonSong.GetChart(MoonSong.MoonInstrument.Harmony2, MoonSong.Difficulty.Expert),
-                _moonSong.GetChart(MoonSong.MoonInstrument.Harmony3, MoonSong.Difficulty.Expert),
-            };
-            var phrases = charts[0].specialPhrases.Where(phrase => phrase.type == MoonPhrase.Type.Vocals_ScoringPhrase)
+            var chart = _moonSong.GetChart(MoonSong.MoonInstrument.Harmony1, MoonSong.Difficulty.Expert);
+            var phrases = chart.specialPhrases.Where(phrase => phrase.type == MoonPhrase.Type.Vocals_ScoringPhrase)
                 .ToArray();
-            var phraseStarts = GetHarmonyPhraseStarts(charts, phrases);
-            var phraseEnds = GetHarmonyPhraseEnds(charts, phrases, phraseStarts);
+            var phraseStarts = GetHarmonyPhraseStarts(phrases);
             var parts = new List<VocalsPart>()
             {
-                LoadVocalsPart(MoonSong.MoonInstrument.Harmony1, phraseStarts, phraseEnds),
-                LoadVocalsPart(MoonSong.MoonInstrument.Harmony2, phraseStarts, phraseEnds),
-                LoadVocalsPart(MoonSong.MoonInstrument.Harmony3, phraseStarts, phraseEnds),
+                LoadVocalsPart(MoonSong.MoonInstrument.Harmony1, phraseStarts),
+                LoadVocalsPart(MoonSong.MoonInstrument.Harmony2, phraseStarts),
+                LoadVocalsPart(MoonSong.MoonInstrument.Harmony3, phraseStarts),
             };
 
             var ranges = GetRangeShifts(parts, MoonSong.MoonInstrument.Harmony1);
@@ -59,109 +53,24 @@ namespace YARG.Core.Chart
             return new(instrument, parts, ranges, anims);
         }
 
-        private static Dictionary<uint, uint> GetHarmonyPhraseStarts(MoonChart[] charts, MoonPhrase[] phrases)
+        private static Dictionary<uint, uint> GetHarmonyPhraseStarts(MoonPhrase[] phrases)
         {
             var starts = new Dictionary<uint, uint>();
-
-            foreach (var chart in charts)
+            uint previousEnd = 0;
+            foreach (var phrase in phrases)
             {
-                int phraseIndex = 0;
-                foreach (var note in chart.notes)
-                {
-                    while (phraseIndex < phrases.Length &&
-                        note.tick >= phrases[phraseIndex].tick + phrases[phraseIndex].length)
-                    {
-                        phraseIndex++;
-                    }
-                    if (phraseIndex == phrases.Length)
-                        break;
+                if (starts.ContainsKey(phrase.tick))
+                    continue;
 
-                    uint start = phrases[phraseIndex].tick;
-                    // A pickup in the gap belongs to the next phrase if it is still sounding at its start.
-                    if (note.tick < start && note.tick + note.length > start &&
-                        (note.flags & MoonNote.Flags.Vocals_Percussion) == 0 &&
-                        (!starts.TryGetValue(start, out uint existing) || note.tick < existing))
-                    {
-                        starts[start] = note.tick;
-                    }
-                }
+                uint end = phrase.tick + phrase.length;
+                starts.Add(phrase.tick, Math.Min(previousEnd, end));
+                previousEnd = Math.Max(previousEnd, end);
             }
             return starts;
         }
 
-        private Dictionary<uint, uint> GetHarmonyPhraseEnds(MoonChart[] charts, MoonPhrase[] phrases,
-            Dictionary<uint, uint> phraseStarts)
-        {
-            var ends = new Dictionary<uint, uint>();
-            uint maxMarkerGap = Math.Max(1u, _moonSong.resolution / 32);
-            uint maxNoteGap = _moonSong.resolution / 2;
-
-            foreach (var chart in charts)
-            {
-                var notes = chart.notes;
-                int noteIndex = 0;
-                for (int i = 0; i + 1 < phrases.Length; i++)
-                {
-                    var phrase = phrases[i];
-                    // The loader uses the first scoring marker when both MIDI markers share a start.
-                    int nextIndex = i + 1;
-                    while (nextIndex < phrases.Length && phrases[nextIndex].tick == phrase.tick)
-                        nextIndex++;
-                    if (nextIndex == phrases.Length)
-                        break;
-                    i = nextIndex - 1;
-
-                    uint start = GetEffectivePhraseStart(phrase.tick, phraseStarts);
-                    uint end = phrase.tick + phrase.length;
-                    uint nextStart = GetEffectivePhraseStart(phrases[nextIndex].tick, phraseStarts);
-                    if (end >= nextStart)
-                        continue;
-
-                    while (noteIndex < notes.Count && notes[noteIndex].tick < start)
-                        noteIndex++;
-
-                    uint lastNoteEnd = 0;
-                    while (noteIndex < notes.Count && notes[noteIndex].tick < end)
-                    {
-                        var note = notes[noteIndex++];
-                        uint noteEnd = note.tick + note.length;
-                        if (note.length > 0 && noteEnd <= end &&
-                            (note.flags & MoonNote.Flags.Vocals_Percussion) == 0)
-                        {
-                            lastNoteEnd = Math.Max(lastNoteEnd, noteEnd);
-                        }
-                    }
-                    if (lastNoteEnd == 0 || noteIndex == notes.Count)
-                        continue;
-
-                    // Require a recent note on the same part and a continuation just past the marker.
-                    uint firstTailTick = notes[noteIndex].tick;
-                    if (firstTailTick - end > maxMarkerGap || firstTailTick - lastNoteEnd > maxNoteGap)
-                        continue;
-
-                    uint tailEnd = end;
-                    for (int j = noteIndex; j < notes.Count; j++)
-                    {
-                        var note = notes[j];
-                        uint noteEnd = note.tick + note.length;
-                        if (note.tick >= nextStart || noteEnd > nextStart ||
-                            (note.tick > tailEnd && note.tick - tailEnd > maxNoteGap) ||
-                            note.length == 0 || (note.flags & MoonNote.Flags.Vocals_Percussion) != 0)
-                        {
-                            break;
-                        }
-                        tailEnd = Math.Max(tailEnd, noteEnd);
-                    }
-
-                    if (tailEnd > end && (!ends.TryGetValue(phrase.tick, out uint existing) || tailEnd > existing))
-                        ends[phrase.tick] = tailEnd;
-                }
-            }
-            return ends;
-        }
-
         private VocalsPart LoadVocalsPart(MoonSong.MoonInstrument moonInstrument,
-            Dictionary<uint, uint>? phraseStarts = null, Dictionary<uint, uint>? phraseEnds = null)
+            Dictionary<uint, uint>? phraseStarts = null)
         {
             int harmonyPart = moonInstrument switch
             {
@@ -174,10 +83,10 @@ namespace YARG.Core.Chart
             var moonChart = _moonSong.GetChart(moonInstrument, MoonSong.Difficulty.Expert);
 
             var isHarmony = moonInstrument != MoonSong.MoonInstrument.Vocals;
-            var notePhrases = GetVocalsPhrases(moonChart, harmonyPart, false, phraseStarts, phraseEnds);
+            var notePhrases = GetVocalsPhrases(moonChart, harmonyPart, false, phraseStarts);
 
             var staticLyricPhrases = GetVocalsPhrases(moonChart, harmonyPart, true,
-                harmonyPart == 0 ? phraseStarts : null, harmonyPart == 0 ? phraseEnds : null);
+                harmonyPart == 0 ? phraseStarts : null);
             var otherPhrases = GetPhrases(moonChart);
             var textEvents = GetTextEvents(moonChart);
             List<VocalsPhrase> mergedPhrases = new();
@@ -205,7 +114,7 @@ namespace YARG.Core.Chart
         }
 
         private List<VocalsPhrase> GetVocalsPhrases(MoonChart moonChart, int harmonyPart, bool staticLyricPhrases,
-            Dictionary<uint, uint>? phraseStarts = null, Dictionary<uint, uint>? phraseEnds = null)
+            Dictionary<uint, uint>? phraseStarts = null)
         {
             var phrases = new List<VocalsPhrase>();
 
@@ -275,8 +184,7 @@ namespace YARG.Core.Chart
                 var notes = new List<VocalNote>();
                 var lyrics = new List<LyricEvent>();
                 VocalNote? previousNote = null;
-                uint endOfPhrase = phraseEnds != null && phraseEnds.TryGetValue(moonPhrase.tick, out uint end)
-                    ? end : moonPhrase.tick + moonPhrase.length;
+                uint endOfPhrase = moonPhrase.tick + moonPhrase.length;
                 while (moonNoteIndex < moonChart.notes.Count)
                 {
                     var moonNote = moonChart.notes[moonNoteIndex];
@@ -942,13 +850,8 @@ namespace YARG.Core.Chart
             // Match markers at their authored ticks even if the scoring window starts earlier.
             var scoringStarts = new HashSet<uint>(vocalPhrases.Select(phrase => phrase.Tick));
             if (phraseStarts != null)
-            {
-                foreach (var (authored, effective) in phraseStarts)
-                {
-                    if (scoringStarts.Remove(effective))
-                        scoringStarts.Add(authored);
-                }
-            }
+                scoringStarts = new HashSet<uint>(phraseStarts.Where(pair => scoringStarts.Contains(pair.Value))
+                    .Select(pair => pair.Key));
             otherPhrases.RemoveAll(phrase => !scoringStarts.Contains(phrase.Tick));
         }
 

@@ -383,8 +383,8 @@ namespace YARG.Core.UnitTests.Parsing
             var merged = LoadMergedUltraStarChart(solo, duet);
             var standalone = LoadUltraStarChart(duet);
 
-            uint mergedTick = merged.Harmony.Parts[0].NotePhrases[0].PhraseParentNote.Tick;
-            uint standaloneTick = standalone.Harmony.Parts[0].NotePhrases[0].PhraseParentNote.Tick;
+            uint mergedTick = merged.Harmony.Parts[0].NotePhrases[0].PhraseParentNote.ChildNotes[0].Tick;
+            uint standaloneTick = standalone.Harmony.Parts[0].NotePhrases[0].PhraseParentNote.ChildNotes[0].Tick;
             Assert.That(mergedTick, Is.EqualTo(standaloneTick));
             // Beat 5 at a 120-tick resolution (15 ticks per UltraStar beat).
             Assert.That(mergedTick, Is.EqualTo(75u));
@@ -406,7 +406,7 @@ namespace YARG.Core.UnitTests.Parsing
 
             var merged = LoadMergedUltraStarChart(solo, duet);
 
-            uint mergedTick = merged.Harmony.Parts[0].NotePhrases[0].PhraseParentNote.Tick;
+            uint mergedTick = merged.Harmony.Parts[0].NotePhrases[0].PhraseParentNote.ChildNotes[0].Tick;
             Assert.That(mergedTick, Is.EqualTo(120u));
         }
 
@@ -426,7 +426,7 @@ namespace YARG.Core.UnitTests.Parsing
 
             var merged = LoadMergedUltraStarChart(solo, duet);
 
-            uint mergedTick = merged.Harmony.Parts[0].NotePhrases[0].PhraseParentNote.Tick;
+            uint mergedTick = merged.Harmony.Parts[0].NotePhrases[0].PhraseParentNote.ChildNotes[0].Tick;
             // Duet's own tick for beat 10 is 150; the 500ms (half-beat-at-60bpm => 60 tick)
             // GAP gap between the two files shifts it back to 90.
             Assert.That(mergedTick, Is.EqualTo(90u));
