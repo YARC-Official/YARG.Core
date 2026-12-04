@@ -163,17 +163,20 @@ namespace MoonscraperChartEditor.Song.IO
         private static readonly List<NoteEventProcessFn> GuitarInitialPostProcessList = new()
         {
             ConvertSoloEvents,
+            FixOverlappingPhrases,
         };
 
         private static readonly List<NoteEventProcessFn> DrumsInitialPostProcessList = new()
         {
             ConvertSoloEvents,
+            FixOverlappingPhrases,
             DisambiguateDrumsType,
         };
 
         private static readonly List<NoteEventProcessFn> GhlGuitarInitialPostProcessList = new()
         {
             ConvertSoloEvents,
+            FixOverlappingPhrases,
         };
 
         private static Dictionary<int, NoteEventProcessFn> GetNoteProcessDict(MoonChart.GameMode gameMode)
@@ -249,6 +252,59 @@ namespace MoonscraperChartEditor.Song.IO
 
             // Trim off remaining excess elements from any removals
             chart.events.RemoveRange(insertIndex, chart.events.Count - insertIndex);
+        }
+
+        private static void FixOverlappingPhrases(ref NoteProcessParams noteProcessParams)
+        {
+            var phrases = noteProcessParams.chart.specialPhrases;
+            FixOverlappingPhrases(phrases, MoonPhrase.Type.Starpower, inclusiveEnd: false);
+            // A .chart solo covers its end tick
+            FixOverlappingPhrases(phrases, MoonPhrase.Type.Solo, inclusiveEnd: true);
+        }
+
+        /// <summary>
+        /// Where two phrases of the given type overlap, cuts the earlier where the later starts and extends the
+        /// later to whichever ends last, as Clone Hero does. Each note takes the phrase that started last at or before
+        /// it, so without this, the notes after a nested phrase ends would be in neither phrase.
+        /// Drum fills and lanes may overlap, so they're left as written.
+        /// </summary>
+        private static void FixOverlappingPhrases(List<MoonPhrase> phrases, MoonPhrase.Type type, bool inclusiveEnd)
+        {
+            // The phrases are in tick order, and each is cut where the next of its type starts,
+            // so a phrase can only overlap the last one of its type before it
+            int previousIndex = -1;
+            for (int i = 0; i < phrases.Count; ++i)
+            {
+                var phrase = phrases[i];
+                if (phrase.type != type)
+                {
+                    continue;
+                }
+
+                if (previousIndex >= 0)
+                {
+                    var previous = phrases[previousIndex];
+                    // The last tick covered when the end is inclusive, otherwise the first tick after
+                    uint previousEnd = previous.tick + previous.length;
+                    if (phrase.tick == previous.tick || (inclusiveEnd ? phrase.tick <= previousEnd : phrase.tick < previousEnd))
+                    {
+                        phrase.length = Math.Max(phrase.length, previousEnd - phrase.tick);
+
+                        // Cut where the later phrase starts, which leaves nothing of a phrase on the same tick
+                        if (phrase.tick == previous.tick)
+                        {
+                            phrases.RemoveAt(previousIndex);
+                            --i;
+                        }
+                        else
+                        {
+                            previous.length = phrase.tick - previous.tick - (inclusiveEnd ? 1u : 0u);
+                        }
+                    }
+                }
+
+                previousIndex = i;
+            }
         }
 
         private static void DisambiguateDrumsType(ref NoteProcessParams processParams)
