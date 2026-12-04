@@ -61,6 +61,12 @@ namespace YARG.Core.Chart
             ProKeysFlags = _proKeysFlags;
         }
 
+        public void ActivateFlag(ProKeysNoteFlags proKeysNoteFlag)
+        {
+            _proKeysFlags |= proKeysNoteFlag;
+            ProKeysFlags |= proKeysNoteFlag;
+        }
+
         protected override void CopyFlags(ProKeysNote other)
         {
             _proKeysFlags = other._proKeysFlags;

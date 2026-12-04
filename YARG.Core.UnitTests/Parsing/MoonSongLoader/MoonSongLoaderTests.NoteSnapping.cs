@@ -1,4 +1,5 @@
 using MoonscraperChartEditor.Song;
+using MoonscraperChartEditor.Song.IO;
 using NUnit.Framework;
 using YARG.Core;
 using YARG.Core.Chart;
@@ -401,6 +402,146 @@ namespace YARG.Core.UnitTests.Parsing
                 Assert.That(unsnapped, Is.Not.Empty);
                 Assert.That(snapped, Is.EqualTo(unsnapped));
             }
+        }
+
+        private static List<ProKeysNote> LoadExpertProKeys(MoonSong song, long snapThreshold)
+        {
+            var settings = ParseSettings.Default;
+            settings.NoteSnapThreshold = snapThreshold;
+
+            return new MoonSongLoader(song, settings)
+                .LoadProKeysTrack(Instrument.ProKeys)
+                .GetDifficulty(Difficulty.Expert).Notes;
+        }
+
+        private static MoonSong CreateSongWithProKeysNotes(uint glissandoTick, uint glissandoLength,
+            params (uint tick, int key, uint length)[] notes)
+        {
+            var song = CreateSong();
+            var chart = song.GetChart(MoonSong.MoonInstrument.ProKeys, MoonSong.Difficulty.Expert);
+            foreach (var (tick, key, length) in notes)
+            {
+                chart.Insert(new MoonNote(tick, key, length));
+            }
+
+            chart.Add(new MoonPhrase(glissandoTick, glissandoLength, MoonPhrase.Type.ProKeys_Glissando));
+            return song;
+        }
+
+        // Each note's tick, key, length and glissando flags, chord by chord
+        private static List<(uint tick, int key, uint length, ProKeysNoteFlags flags)> GetGlissandoNotes(
+            List<ProKeysNote> chords)
+        {
+            var notes = new List<(uint tick, int key, uint length, ProKeysNoteFlags flags)>();
+            foreach (var chord in chords)
+            {
+                foreach (var note in chord.AllNotes)
+                {
+                    notes.Add((note.Tick, note.Key, note.TickLength, note.ProKeysFlags));
+                }
+            }
+
+            return notes;
+        }
+
+        [TestCase(1)]
+        [TestCase(0)]
+        public void GlissandoWhoseLastNoteSnaps_EndsOnTheChordItSnapsInto(int snappedKey)
+        {
+            // The glissando's last note, at 105, snaps into the chord at 100, on another key or on the chord's own
+            var song = CreateSongWithProKeysNotes(0, 150,
+                (0, 2, 0),
+                (100, 0, 0),
+                (105, snappedKey, 192),
+                (300, 3, 0));
+
+            var notes = LoadExpertProKeys(song, 10);
+
+            const ProKeysNoteFlags glissando = ProKeysNoteFlags.Glissando;
+            var expected = new List<(uint, int, uint, ProKeysNoteFlags)>
+            {
+                (0, 2, 0, glissando | ProKeysNoteFlags.GlissandoStart),
+                (100, 0, 0, glissando | ProKeysNoteFlags.GlissandoEnd),
+            };
+            if (snappedKey != 0)
+            {
+                expected.Add((100, snappedKey, 0, glissando | ProKeysNoteFlags.GlissandoEnd));
+            }
+            expected.Add((300, 3, 0, ProKeysNoteFlags.None));
+
+            Assert.That(GetGlissandoNotes(notes), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void GlissandoWhoseFirstNoteSnapsOutOfIt_StartsOnItsNextNoteAndTheSnappedNoteKeepsItsSustain()
+        {
+            // The glissando's first note, at 105, snaps into the chord at 100, before the glissando starts
+            var song = CreateSongWithProKeysNotes(102, 148,
+                (100, 0, 0),
+                (105, 1, 192),
+                (200, 2, 0),
+                (300, 3, 0));
+
+            var notes = LoadExpertProKeys(song, 10);
+
+            Assert.That(GetGlissandoNotes(notes), Is.EqualTo(new[]
+            {
+                (100u, 0, 0u, ProKeysNoteFlags.None),
+                (100u, 1, 192u, ProKeysNoteFlags.None),
+                (200u, 2, 0u, ProKeysNoteFlags.Glissando | ProKeysNoteFlags.GlissandoStart | ProKeysNoteFlags.GlissandoEnd),
+                (300u, 3, 0u, ProKeysNoteFlags.None),
+            }));
+        }
+
+        // Each note's tick and whether it ends the coda, chord by chord
+        private static List<(uint tick, bool isCodaEnd)> GetCodaEnds<TNote>(List<TNote> chords)
+            where TNote : Note<TNote>
+        {
+            var notes = new List<(uint tick, bool isCodaEnd)>();
+            foreach (var chord in chords)
+            {
+                foreach (var note in chord.AllNotes)
+                {
+                    notes.Add((note.Tick, note.IsCodaEnd));
+                }
+            }
+
+            return notes;
+        }
+
+        [Test]
+        public void CodaWhoseLastNoteSnaps_EndsOnTheChordItSnapsInto()
+        {
+            // The coda's last note, the red at 105, which MidReader flags as the coda's end, snaps into the green at 100
+            var song = CreateSong();
+            song.InsertText(new MoonText(MidIOHelper.CODA_START, 50));
+            var chart = song.GetChart(MoonSong.MoonInstrument.Guitar, MoonSong.Difficulty.Expert);
+            chart.Insert(new MoonNote(0, (int) MoonNote.GuitarFret.Green));
+            chart.Insert(new MoonNote(100, (int) MoonNote.GuitarFret.Green));
+            chart.Insert(new MoonNote(105, (int) MoonNote.GuitarFret.Red, 0, MoonNote.Flags.CodaEnd));
+
+            var notes = LoadExpertGuitar(song, 10);
+
+            Assert.That(GetCodaEnds(notes), Is.EqualTo(new[] { (0u, false), (100u, true), (100u, true) }));
+        }
+
+        [TestCase(Difficulty.Expert)]
+        [TestCase(Difficulty.ExpertPlus)]
+        public void CodaWhoseLastNoteIsADoubleKickAlone_EndsOnTheDifficultysLastNote(Difficulty difficulty)
+        {
+            var song = CreateSongWithDrumNotes(
+                (0, MoonNote.DrumPad.Red, 0, MoonNote.Flags.None),
+                (100, MoonNote.DrumPad.Red, 0, MoonNote.Flags.None),
+                (200, MoonNote.DrumPad.Kick, 0, MoonNote.Flags.DoubleKick | MoonNote.Flags.CodaEnd));
+            song.InsertText(new MoonText(MidIOHelper.CODA_START, 50));
+
+            var notes = LoadProDrums(song, 0, difficulty);
+
+            // Below Expert+, the double kick is left out, so the red before it ends the coda
+            var expected = difficulty == Difficulty.ExpertPlus
+                ? new[] { (0u, false), (100u, false), (200u, true) }
+                : new[] { (0u, false), (100u, true) };
+            Assert.That(GetCodaEnds(notes), Is.EqualTo(expected));
         }
     }
 }
