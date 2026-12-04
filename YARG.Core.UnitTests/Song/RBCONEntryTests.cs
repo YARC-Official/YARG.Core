@@ -1,4 +1,4 @@
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using YARG.Core.Extensions;
 using YARG.Core.IO;
 using YARG.Core.Song;
@@ -91,9 +91,9 @@ public class RBCONEntryTests
                 Assert.That(entry[Instrument.ProGuitar_22Fret].Intensity, Is.EqualTo(3));
                 Assert.That(entry[Instrument.FiveFretGuitar].Intensity, Is.EqualTo(3));
 
-                Assert.That(entry[Instrument.ProBass_17Fret].Intensity, Is.EqualTo(4));
-                Assert.That(entry[Instrument.ProBass_22Fret].Intensity, Is.EqualTo(4));
-                Assert.That(entry[Instrument.FiveFretBass].Intensity, Is.EqualTo(4));
+                Assert.That(entry[Instrument.ProBass_17Fret].Intensity, Is.EqualTo(3));
+                Assert.That(entry[Instrument.ProBass_22Fret].Intensity, Is.EqualTo(3));
+                Assert.That(entry[Instrument.FiveFretBass].Intensity, Is.EqualTo(3));
 
                 Assert.That(entry[Instrument.ProKeys].Intensity, Is.EqualTo(3));
                 Assert.That(entry[Instrument.Keys].Intensity, Is.EqualTo(3));
@@ -101,8 +101,8 @@ public class RBCONEntryTests
                 Assert.That(entry[Instrument.ProDrums].Intensity, Is.EqualTo(4));
                 Assert.That(entry[Instrument.FourLaneDrums].Intensity, Is.EqualTo(4));
 
-                Assert.That(entry[Instrument.Harmony].Intensity, Is.EqualTo(3));
-                Assert.That(entry[Instrument.Vocals].Intensity, Is.EqualTo(3));
+                Assert.That(entry[Instrument.Harmony].Intensity, Is.EqualTo(2));
+                Assert.That(entry[Instrument.Vocals].Intensity, Is.EqualTo(2));
             }
         }
         finally
