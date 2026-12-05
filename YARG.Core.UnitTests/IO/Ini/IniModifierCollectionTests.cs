@@ -63,6 +63,27 @@ public class IniModifierCollectionTests
     }
 
     [Test]
+    public void IsUnreadableInt32_IsTrueOnlyForBlankOrUnreadableValues()
+    {
+        var collection = new IniModifierCollection();
+
+        AddModifier(collection, "written_zero", "0", ModifierType.Int32);
+        AddModifier(collection, "blank", "", ModifierType.Int32);
+        AddModifier(collection, "text", "abc", ModifierType.Int32);
+        AddModifier(collection, "fixed_later", "abc", ModifierType.Int32);
+        AddModifier(collection, "fixed_later", "4", ModifierType.Int32);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(collection.IsUnreadableInt32("written_zero"), Is.False);
+            Assert.That(collection.IsUnreadableInt32("blank"), Is.True);
+            Assert.That(collection.IsUnreadableInt32("text"), Is.True);
+            Assert.That(collection.IsUnreadableInt32("fixed_later"), Is.False);
+            Assert.That(collection.IsUnreadableInt32("missing"), Is.False);
+        }
+    }
+
+    [Test]
     public void AddSng_UsesSpecifiedStringLengthAndParsesInt64ArraysFromCurrentPosition()
     {
         var collection = new IniModifierCollection();
