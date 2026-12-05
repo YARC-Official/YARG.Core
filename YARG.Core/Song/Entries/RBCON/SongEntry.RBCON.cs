@@ -70,12 +70,6 @@ namespace YARG.Core.Song
             return last_write;
         }
 
-        public override DateTime GetLastModifiedTime()
-        {
-            // Packed CON files contain the chart. Unpacked entries override this with their MIDI path.
-            return File.GetLastWriteTime(_root.FullName);
-        }
-
         internal override void Serialize(MemoryStream stream, CacheWriteIndices indices)
         {
             base.Serialize(stream, indices);
@@ -360,9 +354,6 @@ namespace YARG.Core.Song
         private static readonly int[] VocalsDiffMap = { 132, 175, 218, 279, 353, 427 };
         private static readonly int[] RealGuitarDiffMap = { 150, 205, 264, 323, 382, 442 };
         private static readonly int[] RealBassDiffMap = { 150, 208, 267, 325, 384, 442 };
-        private static readonly int[] RealDrumsDiffMap = { 124, 151, 178, 242, 345, 448 };
-        private static readonly int[] RealKeysDiffMap = { 153, 211, 269, 327, 385, 443 };
-        private static readonly int[] HarmonyDiffMap = { 132, 175, 218, 279, 353, 427 };
         private protected static ScanExpected<string> ProcessDTAs(RBCONEntry entry, in DTAEntry baseDTA, in DTAEntry updateDTA, in DTAEntry upgradeDTA)
         {
             string? location = null;
@@ -467,15 +458,15 @@ namespace YARG.Core.Song
             }
             if (entry._rbIntensities.FiveFretBass > -1)
             {
-                entry._parts.FiveFretBass.Intensity = (sbyte)GetIntensity(entry._rbIntensities.FiveFretBass, GuitarDiffMap);
+                entry._parts.FiveFretBass.Intensity = (sbyte)GetIntensity(entry._rbIntensities.FiveFretBass, BassDiffMap);
                 if (entry._parts.ProBass_17Fret.Intensity == -1)
                 {
-                    entry._parts.ProBass_22Fret.Intensity = entry._parts.ProBass_17Fret.Intensity = entry._parts.FiveFretGuitar.Intensity;
+                    entry._parts.ProBass_22Fret.Intensity = entry._parts.ProBass_17Fret.Intensity = entry._parts.FiveFretBass.Intensity;
                 }
             }
             if (entry._rbIntensities.LeadVocals > -1)
             {
-                entry._parts.LeadVocals.Intensity = (sbyte)GetIntensity(entry._rbIntensities.LeadVocals, GuitarDiffMap);
+                entry._parts.LeadVocals.Intensity = (sbyte)GetIntensity(entry._rbIntensities.LeadVocals, VocalsDiffMap);
                 if (entry._parts.HarmonyVocals.Intensity == -1)
                 {
                     entry._parts.HarmonyVocals.Intensity = entry._parts.LeadVocals.Intensity;
@@ -483,7 +474,7 @@ namespace YARG.Core.Song
             }
             if (entry._rbIntensities.Keys > -1)
             {
-                entry._parts.Keys.Intensity = (sbyte)GetIntensity(entry._rbIntensities.Keys, GuitarDiffMap);
+                entry._parts.Keys.Intensity = (sbyte)GetIntensity(entry._rbIntensities.Keys, KeysDiffMap);
                 if (entry._parts.ProKeys.Intensity == -1)
                 {
                     entry._parts.ProKeys.Intensity = entry._parts.Keys.Intensity;
@@ -500,7 +491,7 @@ namespace YARG.Core.Song
             }
             if (entry._rbIntensities.ProBass > -1)
             {
-                entry._parts.ProBass_17Fret.Intensity = (sbyte)GetIntensity(entry._rbIntensities.ProBass, RealGuitarDiffMap);
+                entry._parts.ProBass_17Fret.Intensity = (sbyte)GetIntensity(entry._rbIntensities.ProBass, RealBassDiffMap);
                 entry._parts.ProBass_22Fret.Intensity = entry._parts.ProBass_17Fret.Intensity;
                 if (entry._parts.FiveFretBass.Intensity == -1)
                 {
@@ -509,7 +500,7 @@ namespace YARG.Core.Song
             }
             if (entry._rbIntensities.ProKeys > -1)
             {
-                entry._parts.ProKeys.Intensity = (sbyte)GetIntensity(entry._rbIntensities.ProKeys, RealKeysDiffMap);
+                entry._parts.ProKeys.Intensity = (sbyte)GetIntensity(entry._rbIntensities.ProKeys, KeysDiffMap);
                 if (entry._parts.Keys.Intensity == -1)
                 {
                     entry._parts.Keys.Intensity = entry._parts.ProKeys.Intensity;
@@ -525,7 +516,7 @@ namespace YARG.Core.Song
             }
             if (entry._rbIntensities.HarmonyVocals > -1)
             {
-                entry._parts.HarmonyVocals.Intensity = (sbyte)GetIntensity(entry._rbIntensities.HarmonyVocals, DrumDiffMap);
+                entry._parts.HarmonyVocals.Intensity = (sbyte)GetIntensity(entry._rbIntensities.HarmonyVocals, VocalsDiffMap);
                 if (entry._parts.LeadVocals.Intensity == -1)
                 {
                     entry._parts.LeadVocals.Intensity = entry._parts.HarmonyVocals.Intensity;

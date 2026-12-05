@@ -4,6 +4,7 @@ using YARG.Core.Chart;
 using YARG.Core.Engine;
 using YARG.Core.Engine.Guitar;
 using YARG.Core.Engine.Guitar.Engines;
+using static YARG.Core.UnitTests.Engine.SixFretTestHelpers;
 
 namespace YARG.Core.UnitTests.Engine;
 
@@ -25,15 +26,6 @@ public class SixFretBotSustainTests
             extended ? GuitarNoteFlags.ExtendedSustain : GuitarNoteFlags.None,
             NoteFlags.None,
             tick / TICKS_PER_SEC, tickLen / TICKS_PER_SEC, tick, tickLen);
-    }
-
-    private static void LinkNotes(params GuitarNote[] notes)
-    {
-        for (int i = 0; i < notes.Length; i++)
-        {
-            if (i > 0) notes[i].PreviousNote = notes[i - 1];
-            if (i < notes.Length - 1) notes[i].NextNote = notes[i + 1];
-        }
     }
 
     private class TestBotSixFretEngine : YargSixFretGuitarEngine
