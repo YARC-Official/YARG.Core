@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json;
 using YARG.Core.Chart;
@@ -17,7 +18,7 @@ namespace YARG.Core.Game
         /// The current version for profile serialization.
         /// Increment this when adding new fields to the profile that may affect deserialization.
         /// </summary>
-        private const int PROFILE_VERSION = 9;
+        private const int PROFILE_VERSION = 11;
 
         public int Version;
 
@@ -35,6 +36,12 @@ namespace YARG.Core.Game
         public float HighwayLength;
 
         public bool LeftyFlip;
+
+        /// <summary>
+        /// Whether this profile's menu inputs can drive the main menus. When false, the player
+        /// can still use their own overshell, but their input never reaches the other menus.
+        /// </summary>
+        public bool CanControlMenus;
 
         public bool RangeEnabled;
 
@@ -65,6 +72,32 @@ namespace YARG.Core.Game
         public bool HasValidInstrument => GameMode.PossibleInstruments().Contains(CurrentInstrument);
 
         public Guid EnginePreset;
+
+        /// <summary>
+        /// Client-defined, opaque description of the custom venue character this player prefers.
+        /// Persisted with the profile; YARG.Core never interprets the value.
+        /// </summary>
+        public string CustomCharacter;
+
+        /// <summary>
+        /// Client-defined, opaque map of the custom venue instruments this player prefers, keyed by
+        /// role name. Persisted with the profile; YARG.Core never interprets the keys or the values.
+        /// </summary>
+        public Dictionary<string, string> CustomInstruments;
+
+        /// <summary>
+        /// Client-defined, opaque description of the venue character this player used. Only
+        /// carried in replays; YARG.Core never interprets the value.
+        /// </summary>
+        [JsonIgnore]
+        public string VenueCharacter;
+
+        /// <summary>
+        /// Client-defined, opaque description of the venue instrument this player used. Only
+        /// carried in replays; YARG.Core never interprets the value.
+        /// </summary>
+        [JsonIgnore]
+        public string VenueInstrument;
 
         public Guid ThemePreset;
         public Guid ColorProfile;
@@ -174,6 +207,7 @@ namespace YARG.Core.Game
             NoteSpeed = 6;
             HighwayLength = 1;
             LeftyFlip = false;
+            CanControlMenus = true;
             RangeEnabled = true;
             FourLaneDrumsHighwayOrderingLength = 4;
             FourLaneDrumsHighwayOrdering = DEFAULT_FOUR_LANE_ORDERING;
@@ -333,6 +367,21 @@ namespace YARG.Core.Game
             if (Version >= 9)
             {
                 RockMeterPreset = stream.ReadGuid();
+            }
+
+            if (Version >= 10)
+            {
+                VenueCharacter = stream.ReadString();
+                VenueInstrument = stream.ReadString();
+            }
+
+            if (Version >= 11)
+            {
+                CanControlMenus = stream.ReadBoolean();
+            }
+            else
+            {
+                CanControlMenus = true;
             }
         }
 
@@ -584,6 +633,10 @@ namespace YARG.Core.Game
             }
 
             writer.Write(RockMeterPreset);
+
+            writer.Write(VenueCharacter ?? string.Empty);
+            writer.Write(VenueInstrument ?? string.Empty);
+            writer.Write(CanControlMenus);
         }
 
         private static DrumsHighwayItem[] DEFAULT_FOUR_LANE_ORDERING = new DrumsHighwayItem[] {
