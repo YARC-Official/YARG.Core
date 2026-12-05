@@ -200,6 +200,7 @@ namespace MoonscraperChartEditor.Song.IO
 
         private static readonly List<EventProcessFn> DrumsPostProcessList = new()
         {
+            ApplyTomMarkerHeldNotes,
             ResolveProDrumsGreenNotes,
             DisambiguateDrumsType,
             ReplaceDrumFillDuringCoda,
@@ -531,11 +532,54 @@ namespace MoonscraperChartEditor.Song.IO
             return codaRanges;
         }
 
+        // As in Rock Band (SongParser::CheckDrumCymbalMarker), a tom marker also makes a tom of a note on its pad
+        // that started fewer than TOM_MARKER_HELD_NOTE_TICKS before it and is still held when it starts, in any
+        // .mid at any resolution, each difficulty by its own note. A note that ends on the marker's start tick isn't
+        // held, as Rock Band reads a tick's note-offs before its note-ons. Held means by the note-off as written,
+        // before the sustain cutoff, so this reads the end ticks ProcessNoteOnEventAsDrumNote kept.
+        // It runs after every marker has toggled the notes it covers, and clears the flag rather than toggle it, so a
+        // note that one marker covers and that's held into the next stays a tom, as in Rock Band. A held note also
+        // makes the drums pro, as a note that a marker covers does.
+        private static void ApplyTomMarkerHeldNotes(ref EventProcessParams processParams)
+        {
+            if (processParams.tomMarkerStarts is null || processParams.drumNoteWrittenEnds is null)
+                return;
+
+            foreach (var (startTick, pad) in processParams.tomMarkerStarts)
+            {
+                if (startTick == 0)
+                    continue;
+
+                // A note at tick 0 counts too, which Rock Band's check (mTick > 0) skips
+                uint lookbackStart = startTick >= TOM_MARKER_HELD_NOTE_TICKS
+                    ? startTick - (TOM_MARKER_HELD_NOTE_TICKS - 1)
+                    : 0;
+
+                foreach (var difficulty in EnumExtensions<MoonSong.Difficulty>.Values)
+                {
+                    var chart = processParams.song.GetChart(processParams.instrument, difficulty);
+                    MoonObjectHelper.GetRange(chart.notes, lookbackStart, startTick - 1, out int index, out int length);
+                    for (int i = index; i < index + length; ++i)
+                    {
+                        var note = chart.notes[i];
+                        if (note.rawNote == pad &&
+                            processParams.drumNoteWrittenEnds.TryGetValue((difficulty, note.tick, pad), out uint writtenEnd) &&
+                            writtenEnd > startTick)
+                        {
+                            note.flags &= ~MoonNote.Flags.ProDrums_Cymbal;
+                            processParams.tomMarker = true;
+                        }
+                    }
+                }
+            }
+        }
+
         // In pro drums, 101 (and each difficulty's N 5) on the tick of a 100 becomes a blue tom, or is dropped when the
         // tick has a 99. Runs before DisambiguateDrumsType, after the tom markers have set the cymbal flags.
         private static void ResolveProDrumsGreenNotes(ref EventProcessParams processParams)
         {
-            // A tom marker that covers a note makes the drums pro, unless they were given as five lane
+            // A tom marker that covers a note, or has one held into it, makes the drums pro, unless they were given as
+            // five lane
             if (processParams.settings.DrumsType is DrumsType.FiveLane || !processParams.tomMarker)
                 return;
 
@@ -1106,14 +1150,14 @@ namespace MoonscraperChartEditor.Song.IO
                                         break;
                                 }
 
-                                ProcessNoteOnEventAsNote(ref eventProcessParams, difficulty, fret, flags);
+                                ProcessNoteOnEventAsDrumNote(ref eventProcessParams, difficulty, fret, flags);
                             });
                         }
                         else
                         {
                             processFnDict.Add(key, (ref EventProcessParams eventProcessParams) =>
                             {
-                                ProcessNoteOnEventAsNote(ref eventProcessParams, difficulty, fret, defaultFlags);
+                                ProcessNoteOnEventAsDrumNote(ref eventProcessParams, difficulty, fret, defaultFlags);
                             });
                         }
 

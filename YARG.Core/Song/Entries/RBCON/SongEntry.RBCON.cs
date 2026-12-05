@@ -28,7 +28,9 @@ namespace YARG.Core.Song
 
     public abstract class RBCONEntry : SongEntry
     {
-        private const long NOTE_SNAP_THRESHOLD = 10;
+        // Markers other than tom markers, such as the vocal censorship markers, also cover notes up to this many
+        // ticks before them, as Rock Band covers a note whose note-off falls within one
+        private const long MARKER_LOOKBACK = 10;
         public const int UNENCRYPTED_MOGG = 0xA;
         private const int YARG_MOGG = 0xF0;
         public const string SONGUPDATES_DTA = "songs_updates.dta";
@@ -170,7 +172,10 @@ namespace YARG.Core.Song
             TuningOffsetCents = _settings.TuningOffsetCents,
             DrumsType = DrumsType.FourLane,
             ChordHopoCancellation = true,
-            NoteSnapThreshold = NOTE_SNAP_THRESHOLD
+            // CONs have no song.ini, so they snap notes into chords as a song folder .mid without
+            // chord_snap_threshold does, and a CON and its song folder copy play the same
+            NoteSnapThreshold = ParseSettings.SETTING_DEFAULT,
+            MarkerLookback = MARKER_LOOKBACK
         };
 
         internal static ScanResult ValidateMoggHeader(Stream stream)
@@ -584,11 +589,9 @@ namespace YARG.Core.Song
                     return resolution.Error;
                 }
 
-                entry._settings.SustainCutoffThreshold = resolution.Value / 3;
-                if (entry._settings.HopoThreshold == -1)
-                {
-                    entry._settings.HopoThreshold = entry._settings.SustainCutoffThreshold;
-                }
+                // Rock Band songs use the same sustain cutoff and HOPO threshold as song folders,
+                // so a CON and its song folder copy play the same
+                entry._settings.SustainCutoffThreshold = resolution.Value / 3 + 1;
 
                 int sparseCandidates = mainCandidates | updateCandidates | upgradeCandidates;
                 if (sparseCandidates != 0)
