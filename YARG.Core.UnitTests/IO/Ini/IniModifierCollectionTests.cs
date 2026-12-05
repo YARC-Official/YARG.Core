@@ -47,14 +47,11 @@ public class IniModifierCollectionTests
     {
         var collection = new IniModifierCollection();
 
-        AddModifier(collection, "bad_int", "not a number", ModifierType.Int32);
         AddModifier(collection, "bad_double", "not a decimal", ModifierType.Double);
         AddModifier(collection, "bad_range", "invalid", ModifierType.Int64Array);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(collection.Extract("bad_int", out int integer), Is.True);
-            Assert.That(integer, Is.Zero);
             Assert.That(collection.Extract("bad_double", out double floatingPoint), Is.True);
             Assert.That(floatingPoint, Is.Zero);
             Assert.That(collection.Extract("bad_range", out (long, long) range), Is.True);
@@ -233,6 +230,147 @@ public class IniModifierCollectionTests
         Assert.That(difficulty, Is.EqualTo(3));
     }
 
+    // The tests of each type name their keys by it, as a debug build requires each key to keep one type
+    private static readonly ModifierType[] WholeNumberTypes =
+    {
+        ModifierType.UInt64, ModifierType.Int64, ModifierType.UInt32,
+        ModifierType.Int32, ModifierType.UInt16, ModifierType.Int16,
+    };
+
+    // Numbers in another form than an optional sign and digits within the 32-bit range, such as a time, a decimal,
+    // a fraction, a word, two signs, digits and letters, a comment after a number, and numbers out of the range
+    private static readonly string[] UnreadableNumbers =
+    {
+        "01:20", "2.5", "10/14", "nice", "--1", "12abc", "45500 ; ms", "1 2",
+        "2147483648", "-2147483649", "99999999999999999999",
+    };
+
+    // With spaces, tabs or no-break spaces around it
+    private static readonly string[] ReadableTwelves = { "12", "+12", "012", "  12  ", "\t12\t", "\u00A012\u00A0" };
+
+    [Test]
+    public void Add_LeavesUnreadableWholeNumberOutAsNotSet(
+        [ValueSource(nameof(WholeNumberTypes))] ModifierType type,
+        [ValueSource(nameof(UnreadableNumbers))] string value)
+    {
+        var collection = new IniModifierCollection();
+        string iniKey = $"ini_{type}", sngKey = $"sng_{type}";
+
+        AddRawModifier(collection, iniKey, value, type);
+        AddSngModifier(collection, sngKey, value, type);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(collection.Contains(iniKey), Is.False);
+            Assert.That(collection.Contains(sngKey), Is.False);
+        }
+    }
+
+    [Test]
+    public void Add_ReadsWholeNumberWithSignOrWhiteSpaceAroundIt(
+        [ValueSource(nameof(WholeNumberTypes))] ModifierType type,
+        [ValueSource(nameof(ReadableTwelves))] string value)
+    {
+        var collection = new IniModifierCollection();
+        string iniKey = $"ini_{type}", sngKey = $"sng_{type}";
+
+        AddRawModifier(collection, iniKey, value, type);
+        AddSngModifier(collection, sngKey, value, type);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(ExtractWholeNumber(collection, iniKey, type), Is.EqualTo(12));
+            Assert.That(ExtractWholeNumber(collection, sngKey, type), Is.EqualTo(12));
+        }
+    }
+
+    [TestCase(ModifierType.Int32, "2147483647", 2147483647L)]
+    [TestCase(ModifierType.Int32, "-2147483648", -2147483648L)]
+    [TestCase(ModifierType.Int64, "2147483647", 2147483647L)]
+    [TestCase(ModifierType.Int64, "-2147483648", -2147483648L)]
+    [TestCase(ModifierType.Int64, "-12", -12L)]
+    // A number the key's type can't hold
+    [TestCase(ModifierType.UInt32, "-5", 0L)]
+    [TestCase(ModifierType.UInt64, "-5", 0L)]
+    [TestCase(ModifierType.UInt16, "70000", 65535L)]
+    [TestCase(ModifierType.Int16, "40000", 32767L)]
+    [TestCase(ModifierType.Int16, "-40000", -32768L)]
+    public void Add_ReadsWholeNumberWithinThe32BitRange(ModifierType type, string value, long expected)
+    {
+        var collection = new IniModifierCollection();
+        string iniKey = $"ini_{type}", sngKey = $"sng_{type}";
+
+        AddModifier(collection, iniKey, value, type);
+        AddSngModifier(collection, sngKey, value, type);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(ExtractWholeNumber(collection, iniKey, type), Is.EqualTo(expected));
+            Assert.That(ExtractWholeNumber(collection, sngKey, type), Is.EqualTo(expected));
+        }
+    }
+
+    [Test]
+    public void Add_UnreadableWholeNumberRemovesEarlierLineOfTheKey([ValueSource(nameof(WholeNumberTypes))] ModifierType type)
+    {
+        var collection = new IniModifierCollection();
+        string iniKey = $"ini_{type}", sngKey = $"sng_{type}", afterKey = $"after_{type}";
+
+        AddModifier(collection, iniKey, "5", type);
+        AddModifier(collection, iniKey, "12abc", type);
+        AddSngModifier(collection, sngKey, "5", type);
+        AddSngModifier(collection, sngKey, "2.5", type);
+        AddModifier(collection, afterKey, "nice", type);
+        AddModifier(collection, afterKey, "5", type);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(collection.Contains(iniKey), Is.False);
+            Assert.That(collection.Contains(sngKey), Is.False);
+            Assert.That(ExtractWholeNumber(collection, afterKey, type), Is.EqualTo(5));
+        }
+    }
+
+    [Test]
+    public void Add_ReadsChartSongSectionNumbersAsBefore()
+    {
+        var collection = new IniModifierCollection();
+
+        AddModifier(collection, "Resolution", "480abc", ModifierType.Int64, isChartFile: true);
+
+        Assert.That(collection.Extract("Resolution", out long resolution), Is.True);
+        Assert.That(resolution, Is.EqualTo(480));
+    }
+
+    [Test]
+    public void Union_FillsUnreadableNumberValueFromSource()
+    {
+        var destination = new IniModifierCollection();
+        AddModifier(destination, "preview_start", "2.5", ModifierType.Int64);
+
+        var source = new IniModifierCollection();
+        AddModifier(source, "preview_start", "12500", ModifierType.Int64);
+
+        destination.Union(source);
+
+        Assert.That(destination.Extract("preview_start", out long previewStart), Is.True);
+        Assert.That(previewStart, Is.EqualTo(12500));
+    }
+
+    private static long? ExtractWholeNumber(IniModifierCollection collection, string key, ModifierType type)
+    {
+        switch (type)
+        {
+            case ModifierType.UInt64: return collection.Extract(key, out ulong uint64) ? (long) uint64 : null;
+            case ModifierType.Int64:  return collection.Extract(key, out long int64) ? int64 : null;
+            case ModifierType.UInt32: return collection.Extract(key, out uint uint32) ? uint32 : null;
+            case ModifierType.Int32:  return collection.Extract(key, out int int32) ? int32 : null;
+            case ModifierType.UInt16: return collection.Extract(key, out ushort uint16) ? uint16 : null;
+            case ModifierType.Int16:  return collection.Extract(key, out short int16) ? int16 : null;
+            default: throw new ArgumentOutOfRangeException(nameof(type));
+        }
+    }
+
     // Unlike AddModifier, leaves the value's leading white space and line breaks, as the reader does at a key's `=`
     private static void AddRawModifier(IniModifierCollection collection, string output, string rawValue, ModifierType type)
     {
@@ -247,7 +385,8 @@ public class IniModifierCollectionTests
         collection.Add(ref container, in outline, false);
     }
 
-    private static void AddModifier(IniModifierCollection collection, string output, string rawValue, ModifierType type)
+    private static void AddModifier(IniModifierCollection collection, string output, string rawValue, ModifierType type,
+        bool isChartFile = false)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(rawValue);
         using var buffer = FixedArray<byte>.Alloc(bytes.Length);
@@ -257,7 +396,7 @@ public class IniModifierCollectionTests
         YARGTextReader.SkipPureWhitespace(ref container);
 
         var outline = new IniModifierOutline(output, type);
-        collection.Add(ref container, in outline, false);
+        collection.Add(ref container, in outline, isChartFile);
     }
 
     private static void AddSngModifier(

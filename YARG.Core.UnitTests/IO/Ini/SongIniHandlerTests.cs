@@ -248,12 +248,38 @@ public class SongIniHandlerTests
     }
 
     [Test]
-    public void ReadSongIniFile_ReadsUnreadableNumberValueAsZero()
+    public void ReadSongIniFile_LeavesUnreadableNumberValuesOutAsNotSet()
     {
-        var modifiers = ReadSongIni("[song]\nalbum_track = abc\n");
+        // preview_start_time and song_length are 64-bit keys, which still take only 32-bit numbers
+        var modifiers = ReadSongIni(
+            "[song]\r\nalbum_track = abc\r\nplaylist_track = 12abc\r\ndiff_guitar = 2.5\r\ndiff_bass = --1\r\n" +
+            "preview_start_time = 45500 ; ms\npreview_end_time = 01:20\nsong_length = 2147483648\ndelay = 1.5\n" +
+            "diff_drums = 10/14\nhopo_frequency = nice\ndiff_keys =  4  \ndiff_vocals = +3\nvideo_start_time = -2147483648\n" +
+            "track = 4\nalbum_track = 2.0\nrating = 99999999999\ntuning_offset_cents = 5c");
 
-        Assert.That(modifiers.Extract("album_track", out int albumTrack), Is.True);
-        Assert.That(albumTrack, Is.Zero);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(modifiers.Contains("album_track"), Is.False);
+            Assert.That(modifiers.Contains("playlist_track"), Is.False);
+            Assert.That(modifiers.Contains("diff_guitar"), Is.False);
+            Assert.That(modifiers.Contains("diff_bass"), Is.False);
+            Assert.That(modifiers.Contains("preview_start_time"), Is.False);
+            Assert.That(modifiers.Contains("preview_end_time"), Is.False);
+            Assert.That(modifiers.Contains("song_length"), Is.False);
+            Assert.That(modifiers.Contains("delay"), Is.False);
+            Assert.That(modifiers.Contains("diff_drums"), Is.False);
+            Assert.That(modifiers.Contains("hopo_frequency"), Is.False);
+            Assert.That(modifiers.Contains("rating"), Is.False);
+            Assert.That(modifiers.Contains("tuning_offset_cents"), Is.False);
+
+            // Spaces around a number and a sign before it are read
+            Assert.That(modifiers.Extract("diff_keys", out int keys), Is.True);
+            Assert.That(keys, Is.EqualTo(4));
+            Assert.That(modifiers.Extract("diff_vocals", out int vocals), Is.True);
+            Assert.That(vocals, Is.EqualTo(3));
+            Assert.That(modifiers.Extract("video_start_time", out long videoStart), Is.True);
+            Assert.That(videoStart, Is.EqualTo(int.MinValue));
+        }
     }
 
     private static IniModifierCollection ReadSongIni(string iniContents, Encoding? encoding = null)
