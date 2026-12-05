@@ -38,7 +38,7 @@ namespace YARG.Core.Replays
         /// When increasing the replay version, update the "Menu.History.ReplayVersions" localization keys
         /// (replay-engine pairs) to accurately reflect the game versions displayed in the history menu.
         /// </remarks>
-        public static readonly (int OLD_MIN, int METADATA_MIN, int DATA_MIN, int CURRENT) REPLAY_VERSIONS = (4, 6, 9, 19);
+        public static readonly (int OLD_MIN, int METADATA_MIN, int DATA_MIN, int CURRENT) REPLAY_VERSIONS = (4, 6, 9, 20);
         /// <remarks>
         /// Increase this whenever the engine is functionally changed in any way,
         /// to where a replay may no longer simulate accurately what was originally performed.
