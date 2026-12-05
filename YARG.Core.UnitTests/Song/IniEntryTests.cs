@@ -448,7 +448,70 @@ public class IniEntryTests
         }
     }
 
-    private static ScanExpected<UnpackedIniEntry> ScanChartEntry(string root, byte[] chart)
+    [TestCase("01:20")]
+    [TestCase("2.5")]
+    [TestCase("10/14")]
+    [TestCase("nice")]
+    [TestCase("--1")]
+    [TestCase("12abc")]
+    [TestCase("2147483648")]
+    [TestCase("-2147483649")]
+    public void CreateIniEntry_ReadsUnreadableNumberValuesAsNotSet(string value)
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            var entry = CreateIniEntry(root, "testsong",
+                $"[song]\nname = Test\nsong_length = 10000\nalbum_track = {value}\nplaylist_track = {value}\n" +
+                $"diff_guitar = {value}\npreview_start_time = {value}\ndiff_band = 4\n");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(entry.AlbumTrack, Is.EqualTo(int.MaxValue));
+                Assert.That(entry.PlaylistTrack, Is.EqualTo(int.MaxValue));
+                Assert.That(entry[Instrument.FiveFretGuitar].Intensity, Is.EqualTo(-1));
+                Assert.That(entry.PreviewStartMilliseconds, Is.EqualTo(-1));
+                Assert.That(entry.BandDifficulty, Is.EqualTo(4));
+                Assert.That(entry.SongLengthMilliseconds, Is.EqualTo(10000));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Test]
+    public void CreateIniEntry_ReadsChartSongValuesForUnreadableSongIniValues()
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            string chart = CHART_WITH_TWO_PARTS.Replace("Resolution = 192", "Resolution = 192\n  PreviewStart = 12.5\n  Offset = 0.25");
+            var result = ScanChartEntry(root, Encoding.UTF8.GetBytes(chart),
+                "[song]\nname = Test\nsong_length = 10000\npreview_start_time = 2.5\ndelay = 1.5\n");
+
+            Assert.That(result.HasValue, Is.True, $"Expected the scan to succeed, but got {result.Error}.");
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Value.PreviewStartMilliseconds, Is.EqualTo(12500));
+                Assert.That(result.Value.SongOffsetMilliseconds, Is.EqualTo(250));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    private static ScanExpected<UnpackedIniEntry> ScanChartEntry(string root, byte[] chart,
+        string iniText = "[song]\nname = Test\nsong_length = 10000\n")
     {
         string songDirectory = Path.Combine(root, "testsong");
         Directory.CreateDirectory(songDirectory);
@@ -457,7 +520,7 @@ public class IniEntryTests
         File.WriteAllBytes(chartPath, chart);
 
         string iniPath = Path.Combine(songDirectory, "song.ini");
-        File.WriteAllText(iniPath, "[song]\nname = Test\nsong_length = 10000\n");
+        File.WriteAllText(iniPath, iniText);
 
         var collection = new FileCollection(new DirectoryInfo(songDirectory));
         return UnpackedIniEntry.ProcessNewEntry(songDirectory, new FileInfo(chartPath), ChartFormat.Chart,
