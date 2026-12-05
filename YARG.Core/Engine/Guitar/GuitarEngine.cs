@@ -263,7 +263,6 @@ namespace YARG.Core.Engine.Guitar
                 else if (note.IsStarPowerEnd)
                 {
                     AwardStarPower(note);
-                    EngineStats.StarPowerPhrasesHit++;
                 }
             }
 
@@ -335,8 +334,10 @@ namespace YARG.Core.Engine.Guitar
         protected override void AddScore(GuitarNote note)
         {
             int notePoints = POINTS_PER_NOTE * (1 + note.ChildNotes.Count);
-            EngineStats.NoteScore += notePoints;
-            AddScore(notePoints);
+            int scoredNotePoints = ApplyAccuracyScore(note, notePoints);
+
+            EngineStats.NoteScore += scoredNotePoints;
+            AddScore(scoredNotePoints);
         }
 
         protected override void UpdateMultiplier()
@@ -430,10 +431,9 @@ namespace YARG.Core.Engine.Guitar
                         baseScore += multiplier * pointsForDisjoint;
                         noteScore += pointsForDisjoint;
                         // Only increment combo if we haven't already seen a note in that tick
-                        if (!seenNoteTicks.Contains(child.Tick))
+                        if (seenNoteTicks.Add(child.Tick))
                         {
                             combo++;
-                            seenNoteTicks.Add(child.Tick);
                         }
                     }
                 }
@@ -442,6 +442,10 @@ namespace YARG.Core.Engine.Guitar
             YargLogger.LogDebug($"[Guitar] Base score: {baseScore}, Max Combo: {combo}");
             return ((int) Math.Round(baseScore), (int) Math.Round(noteScore));
         }
+
+        protected override int CalculateMaxScoreWithoutStarPower()
+            => CalculateMaxScoreWithSustains(POINTS_PER_NOTE, note => note.IsDisjoint,
+                (sustain, note) => ((sustain.IsDisjoint ? sustain.DisjointMask : sustain.NoteMask) & note.NoteMask) != 0);
 
         protected void ToggleFret(int fret, bool active)
         {

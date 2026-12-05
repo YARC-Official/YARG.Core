@@ -32,7 +32,7 @@ public class VocalReplayCodecCompatibilityTests
     [TestCase(VocalChartSelection.Harm1, 5)]
     [TestCase(VocalChartSelection.Harm2, 5)]
     [TestCase(VocalChartSelection.Harm3, 7)]
-    public void Format21RoundTripsAllSelectionsAndDeclaredSlots(VocalChartSelection selection, int count)
+    public void CurrentFormatRoundTripsAllSelectionsAndDeclaredSlots(VocalChartSelection selection, int count)
     {
         var initial = CreateLiveFrame(selection, count);
         initial.Profile.VenueCharacter = "singer";
@@ -54,7 +54,7 @@ public class VocalReplayCodecCompatibilityTests
             Assert.That(session.SourceInstrument, Is.EqualTo(selection.ToSourceInstrument()));
             Assert.That(session.MicCount, Is.EqualTo(count));
             Assert.That(session.Recording.Scoring, Is.EqualTo(VocalScoringRules.Cooperative));
-            Assert.That(session.Recording.OriginReplayVersion, Is.EqualTo(21));
+            Assert.That(session.Recording.OriginReplayVersion, Is.EqualTo(ReplayIO.REPLAY_VERSIONS.CURRENT));
             Assert.That(session.Recording.OriginEngineVersion, Is.EqualTo(ReplayIO.ENGINE_VERSION));
             Assert.That(session.Recording.OriginProfileVersion, Is.EqualTo(YargProfile.PROFILE_VERSION));
             Assert.That(InputBits(restored), Is.EqualTo(InputBits(initial)));
@@ -76,7 +76,7 @@ public class VocalReplayCodecCompatibilityTests
     [TestCase(12, -1)] // origin profile
     [TestCase(16, 2)] // analyzer registration index
     [TestCase(20, 1)] // gameplay registration index
-    public void Format21RejectsCorruptedVocalSettings(int offset, int value)
+    public void CurrentFormatRejectsCorruptedVocalSettings(int offset, int value)
     {
         var frame = CreateLiveFrame(VocalChartSelection.Harm2, 5);
         byte[] bytes = WriteFrame(frame);
@@ -92,7 +92,7 @@ public class VocalReplayCodecCompatibilityTests
     }
 
     [Test]
-    public void Format21RejectsATruncatedVocalSettingsEnvelope()
+    public void CurrentFormatRejectsATruncatedVocalSettingsEnvelope()
     {
         var frame = CreateLiveFrame(VocalChartSelection.Harm2, 5);
         byte[] bytes = WriteFrame(frame);
@@ -124,7 +124,7 @@ public class VocalReplayCodecCompatibilityTests
     [TestCase(-1, 0)]
     [TestCase(5, 0)]
     [TestCase(0, 255)]
-    public void Format21RejectsInvalidPackedInputWhenReadingAndWriting(int mic, int action)
+    public void CurrentFormatRejectsInvalidPackedInputWhenReadingAndWriting(int mic, int action)
     {
         var frame = CreateLiveFrame(VocalChartSelection.Harm2, 5);
         int invalidAction = PartyVocalsInput.Pack(mic, (VocalsAction) action);
@@ -200,7 +200,7 @@ public class VocalReplayCodecCompatibilityTests
                 Assert.That(success, Is.True);
                 var (readResult, info, restored) = ReplayIO.TryDeserialize(saved.FilePath, default);
                 Assert.That(readResult, Is.EqualTo(ReplayReadResult.Valid));
-                Assert.That(info.ReplayVersion, Is.EqualTo(21));
+                Assert.That(info.ReplayVersion, Is.EqualTo(ReplayIO.REPLAY_VERSIONS.CURRENT));
                 Assert.That(info.EngineVersion, Is.EqualTo(ReplayIO.ENGINE_VERSION));
                 var analyzed = ReplayAnalyzer.AnalyzeReplay(chart, info, restored, UpdateTimes());
                 var manager = new EngineManager();
