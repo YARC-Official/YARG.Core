@@ -55,6 +55,8 @@ namespace YARG.Core.Engine.Vocals
         /// </summary>
         public uint LastSingTick { get; protected set; }
 
+        protected bool SchedulePhraseEnds { get; set; }
+
         protected VocalsEngine(InstrumentDifficulty<VocalNote> chart, SyncTrack syncTrack,
             VocalsEngineParameters engineParameters, bool isBot)
             : base(chart, syncTrack, engineParameters, false, isBot)
@@ -93,10 +95,27 @@ namespace YARG.Core.Engine.Vocals
             WaitCountdowns = VocalsCountdownNotes.BuildFromParts(allParts, SyncTrack, Codas);
         }
 
+        // The first whole tick past the phrase belongs to the next phrase. Use the
+        // same instant for scheduling and scoring: TimeToTick rounds between ticks.
+        private double PhraseTransitionTime(VocalNote phrase) => phrase.TickEnd == uint.MaxValue
+            ? double.PositiveInfinity : SyncTrack.TickToTime(phrase.TickEnd + 1);
+
+        protected bool HasPhraseEnded(VocalNote phrase) => SchedulePhraseEnds
+            ? CurrentTime >= PhraseTransitionTime(phrase) : CurrentTick > phrase.TickEnd;
+
         protected override void GenerateQueuedUpdates(double nextTime)
         {
             base.GenerateQueuedUpdates(nextTime);
             var previousTime = CurrentTime;
+            if (SchedulePhraseEnds && NoteIndex < Notes.Count)
+            {
+                double transition = PhraseTransitionTime(Notes[NoteIndex]);
+                if (IsTimeBetween(transition, previousTime, nextTime))
+                {
+                    QueueUpdateTime(transition, "Vocal phrase end");
+                }
+            }
+
 
             // For bots, queue up updates every approximate vocal input frame to simulate
             // a stream of inputs. Make sure that the previous time has been properly set.

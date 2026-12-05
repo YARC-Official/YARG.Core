@@ -63,6 +63,7 @@ namespace YARG.Core.Engine.Vocals.Engines
         private readonly double[] _singleMicPartHits;
         // Bitmask of parts that the single mic is hitting this tick
         private uint _singleMicHittingParts;
+        private readonly VocalNote?[] _matchedNotesThisTick;
         // Bitmask of the parts above whose CURRENT matched note is pitched (has a real
         // MIDI pitch). A bit set in _singleMicHittingParts but not here means that part
         // was matched through a talkie (non-pitched) note this tick. Consumed by
@@ -77,13 +78,15 @@ namespace YARG.Core.Engine.Vocals.Engines
             VocalsEngineParameters engineParameters,
             bool isBot,
             int botPartIndex = 0,
-            bool isSubEngine = false)
+            bool isSubEngine = false,
+            bool schedulePhraseEnds = false)
             : base(primaryChart, syncTrack, engineParameters, isBot)
         {
             // As a PartyVocalsCoordinatorEngine sub-engine, this instance shares its
             // note objects with the coordinator (and the other mics). It is not
             // authoritative for star power, so it must not strip SP flags on a miss —
             // otherwise one mic's miss clears SP from a phrase the coordinator hit.
+            SchedulePhraseEnds = schedulePhraseEnds;
             StripStarPowerOnMiss = !isSubEngine;
 
             _allParts = allParts;
@@ -92,6 +95,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             // Initialize fields for single-mic per-part accumulation
             _lastTickPartDeltas = new double[allParts.Count];
             _singleMicPartHits = new double[allParts.Count];
+            _matchedNotesThisTick = new VocalNote?[allParts.Count];
             _singleMicHittingParts = 0u;
             _singleMicHittingPitchedParts = 0u;
 
@@ -232,7 +236,7 @@ namespace YARG.Core.Engine.Vocals.Engines
                 _lastTickPartDeltas[j] = _singleMicPartHits[j] - prevHits[j];
 
             // Check for the end of a phrase
-            if (CurrentTick > phrase.TickEnd)
+            if (HasPhraseEnded(phrase))
             {
                 bool hasNotes = PhraseTicksTotal.Value != 0;
                 bool isLastPhrase = NoteIndex == Notes.Count - 1;
@@ -323,6 +327,7 @@ namespace YARG.Core.Engine.Vocals.Engines
                             {
                                 anyMicHit = true;
                                 representativeHitNote ??= note;
+                                _matchedNotesThisTick[partIndex] = note;
                                 _singleMicHittingParts |= 1u << partIndex;
                                 if (!note.IsNonPitched)
                                 {
@@ -545,6 +550,12 @@ namespace YARG.Core.Engine.Vocals.Engines
         /// Used by the coordinator for visual feedback.
         /// </summary>
         public uint GetMicHittingParts() => _singleMicHittingParts;
+
+        // The mask gates stale array entries when no credit was accumulated this tick.
+        internal VocalNote? GetMatchedNote(int partIndex) =>
+            partIndex >= 0 && partIndex < _matchedNotesThisTick.Length &&
+            (_singleMicHittingParts & (1u << partIndex)) != 0
+                ? _matchedNotesThisTick[partIndex] : null;
 
         /// <summary>
         /// Get the bitmask of parts that the single mic is hitting this tick through a
