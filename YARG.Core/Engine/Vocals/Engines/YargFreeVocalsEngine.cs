@@ -15,41 +15,30 @@ namespace YARG.Core.Engine.Vocals.Engines
     ///
     /// Designed as a sub-engine for <see cref="PartyVocalsCoordinatorEngine"/> (one per mic),
     /// but also usable standalone for single-mic free vocals.
+    /// TODO: this should probably be how all vocals engines work,
+    ///  so that we do not have to maintain two somewhat separate vocals engines.
     /// </summary>
     public class YargFreeVocalsEngine : YargVocalsEngine
     {
         public int CurrentTargetHarmonyIndex { get; private set; }
 
-        /// <summary>
-        /// Whether each HARM part has any phrase content in this chart. The Harmony
-        /// track always exposes 3 placeholder parts even if the song only charts
-        /// HARM1+HARM2, so the HUD uses this to hide empty-lane meters.
-        /// </summary>
-        public bool PartHasContent(int partIndex)
-        {
-            if (partIndex < 0 || partIndex >= _allParts.Count) return false;
-            return _allParts[partIndex].NotePhrases.Count > 0;
-        }
+        // If not a bot, no touchies
+        private int _botPhraseIndex;
 
-        public int PartCount => _allParts.Count;
-
-        /// <summary>
-        /// Per-tick deltas credited to each part for the current tick. This property
-        /// is updated in UpdateHitLogic after per-part credit is committed, allowing
-        /// external systems to read the exact credit assigned for this tick.
-        /// </summary>
         public IReadOnlyList<double> LastTickPartDeltas => _lastTickPartDeltas;
 
         /// <summary>
         /// Chart tick at which the most recent per-part credit accumulation began.
-        /// Together with <see cref="LastTickPartDeltas"/> this gives the exact
-        /// covered span of the just-committed credit, ending at the earlier of
-        /// the current tick and the scoring phrase end. Only meaningful on a tick where
-        /// a delta was committed (the masks/deltas are zero otherwise). Used by
-        /// PartyVocalsCoordinatorEngine to track the temporal union of
-        /// broadcast-covered ticks per part.
+        /// Only meaningful on a tick where a delta was committed (the masks/deltas are zero otherwise).
         /// </summary>
         public uint LastCreditSpanStartTick { get; private set; }
+
+        // Bitmask of the parts above whose CURRENT matched note is pitched
+        // A bit set in _singleMicHittingParts but not here means that part was a talkie this tick.
+        public uint SingleMicHittingPitchedParts { get; private set; }
+
+        // Bitmask of parts that the single mic is hitting this tick
+        public uint SingleMicHittingParts { get; private set; }
 
         // Store reference to all parts for hit testing
         protected readonly IReadOnlyList<VocalsPart> _allParts;
@@ -61,15 +50,8 @@ namespace YARG.Core.Engine.Vocals.Engines
 
         // Per-part hit accumulator for single-mic free vocals
         private readonly double[] _singleMicPartHits;
-        // Bitmask of parts that the single mic is hitting this tick
-        private uint _singleMicHittingParts;
+
         private readonly VocalNote?[] _matchedNotesThisTick;
-        // Bitmask of the parts above whose CURRENT matched note is pitched (has a real
-        // MIDI pitch). A bit set in _singleMicHittingParts but not here means that part
-        // was matched through a talkie (non-pitched) note this tick. Consumed by
-        // PartyVocalsCoordinatorEngine to classify a mic's matched set as all-talkie
-        // (broadcast credit) vs any-pitched (conserved bucket).
-        private uint _singleMicHittingPitchedParts;
 
         public YargFreeVocalsEngine(
             InstrumentDifficulty<VocalNote> primaryChart,
@@ -82,10 +64,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             bool schedulePhraseEnds = false)
             : base(primaryChart, syncTrack, engineParameters, isBot)
         {
-            // As a PartyVocalsCoordinatorEngine sub-engine, this instance shares its
-            // note objects with the coordinator (and the other mics). It is not
-            // authoritative for star power, so it must not strip SP flags on a miss —
-            // otherwise one mic's miss clears SP from a phrase the coordinator hit.
+            // The coordinator engine will strip SP on miss, the individual engines should not
             SchedulePhraseEnds = schedulePhraseEnds;
             StripStarPowerOnMiss = !isSubEngine;
 
@@ -96,45 +75,49 @@ namespace YARG.Core.Engine.Vocals.Engines
             _lastTickPartDeltas = new double[allParts.Count];
             _singleMicPartHits = new double[allParts.Count];
             _matchedNotesThisTick = new VocalNote?[allParts.Count];
-            _singleMicHittingParts = 0u;
-            _singleMicHittingPitchedParts = 0u;
+            SingleMicHittingParts = 0u;
+            SingleMicHittingPitchedParts = 0u;
 
             WaitCountdowns = VocalsCountdownNotes.BuildFromParts(allParts, SyncTrack, Codas);
         }
 
         public override void Reset(bool keepCurrentButtons = false)
         {
-            // The hitting masks are per-tick transients normally re-cleared by
-            // AccumulateMicPartHits; a rewind/practice seek must not leave the
-            // pre-seek match exposed through GetMicHittingParts().
-            // (Safety: BaseEngine's constructor calls this virtual before the
-            // derived fields exist — these two are plain scalar fields with
-            // inline initializers, so clearing them here is safe; nothing
-            // array-backed is touched.)
-            _singleMicHittingParts = 0u;
-            _singleMicHittingPitchedParts = 0u;
+            SingleMicHittingParts = 0u;
+            SingleMicHittingPitchedParts = 0u;
+            _botPhraseIndex = 0;
 
             base.Reset(keepCurrentButtons);
         }
 
-        private VocalNote? FindBotTargetInPart(int partIndex, out bool hasActivePhrase)
+        private VocalNote? FindBotTargetInPart()
         {
-            hasActivePhrase = false;
-            foreach (var partPhrase in _allParts[partIndex].NotePhrases)
+            while (_botPhraseIndex < _allParts[_botPartIndex].NotePhrases.Count)
             {
-                if (partPhrase.Tick > CurrentTick)
-                    break;
+                var partPhrase = _allParts[_botPartIndex].NotePhrases[_botPhraseIndex];
 
-                hasActivePhrase |= CurrentTick <= partPhrase.TickEnd;
-                // The note can still be sounding after the phrase that owns it has ended.
+                // Phrase is in the future
+                if (partPhrase.Tick > CurrentTick)
+                {
+                    break;
+                }
+
+                // TODO: really the best way to handle carried notes?
                 foreach (var note in partPhrase.PhraseParentNote.ChildNotes)
                 {
                     if (note.Tick > CurrentTick)
-                        break;
+                    {
+                        return null;
+                    }
+
                     if (!note.IsPercussion && CurrentTick <= note.TotalTickEnd)
+                    {
                         return note;
+                    }
                 }
+                _botPhraseIndex++;
             }
+
             return null;
         }
 
@@ -149,22 +132,7 @@ namespace YARG.Core.Engine.Vocals.Engines
 
             var phrase = Notes[NoteIndex];
 
-            // Find the active phrase for the bot. Prefer the assigned _botPartIndex; if no
-            // phrase covers the current tick there, fall back to the lowest-numbered part
-            // that does have an active phrase. This keeps a bot audible on sections where
-            // its assigned HARM line isn't charted (common when a song collapses dual leads
-            // into HARM1/2/3 but leaves gaps on individual parts).
-            var singNote = FindBotTargetInPart(_botPartIndex, out bool hasActivePhrase);
-            if (singNote is null && !hasActivePhrase)
-            {
-                for (int i = 0; i < _allParts.Count; i++)
-                {
-                    if (i == _botPartIndex) continue;
-                    singNote = FindBotTargetInPart(i, out hasActivePhrase);
-                    if (singNote is not null || hasActivePhrase)
-                        break;
-                }
-            }
+            var singNote = FindBotTargetInPart();
             if (singNote is not null)
             {
                 // Bots are queued extra updates to account for in-between "inputs"
@@ -173,12 +141,6 @@ namespace YARG.Core.Engine.Vocals.Engines
 
                 OnSing?.Invoke(true);
 
-                // Drive the visual "on notes" state for bots: VocalsPlayer's needle path
-                // anchors to _lastTargetNote when _lastHitTime is recent, otherwise it
-                // applies AnchorPitchToOctave which adds a 12-semitone offset when
-                // _lastTargetNote is null. This is the *sole* OnTargetNoteChanged source
-                // for bots — CheckSingingHit deliberately skips its emit when IsBot (see
-                // there) so it can't fight this one and make the needle jump to harm1.
                 OnTargetNoteChanged?.Invoke(singNote);
                 OnHit?.Invoke(true);
             }
@@ -202,12 +164,8 @@ namespace YARG.Core.Engine.Vocals.Engines
             if (NoteIndex >= Notes.Count)
             {
                 HasSang = false;
-                // Chart exhausted: AccumulateMicPartHits (which re-clears these
-                // masks every tick) never runs again, so clear them here or
-                // GetMicHittingParts()/GetMicHittingPitchedParts() would keep
-                // exposing the last match forever after the chart ends.
-                _singleMicHittingParts = 0u;
-                _singleMicHittingPitchedParts = 0u;
+                SingleMicHittingParts = 0u;
+                SingleMicHittingPitchedParts = 0u;
                 return;
             }
 
@@ -216,7 +174,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             var phrase = Notes[NoteIndex];
             PhraseTicksTotal ??= GetTicksInPhrase(phrase);
 
-            // Save singing state before CheckSingingHit consumes HasSang / LastSingTick
+            // Save singing state
             bool wasSinging = HasSang;
             uint savedLastSingTick = LastSingTick;
 
@@ -290,8 +248,8 @@ namespace YARG.Core.Engine.Vocals.Engines
             representativeHitNote = null;
 
             // Reset the "currently hitting parts" bitmasks for single-mic
-            _singleMicHittingParts = 0u;
-            _singleMicHittingPitchedParts = 0u;
+            SingleMicHittingParts = 0u;
+            SingleMicHittingPitchedParts = 0u;
 
             if (!wasSinging)
                 return false;
@@ -328,10 +286,10 @@ namespace YARG.Core.Engine.Vocals.Engines
                                 anyMicHit = true;
                                 representativeHitNote ??= note;
                                 _matchedNotesThisTick[partIndex] = note;
-                                _singleMicHittingParts |= 1u << partIndex;
+                                SingleMicHittingParts |= 1u << partIndex;
                                 if (!note.IsNonPitched)
                                 {
-                                    _singleMicHittingPitchedParts |= 1u << partIndex;
+                                    SingleMicHittingPitchedParts |= 1u << partIndex;
                                 }
                             }
                         }
@@ -374,11 +332,8 @@ namespace YARG.Core.Engine.Vocals.Engines
             int bestPartIndex = CurrentTargetHarmonyIndex;
             VocalNote? bestNote = null;
 
-            // Tie hysteresis: also track the CURRENT target part's own matched percent.
-            // The ascending-index strict-`>` scan below makes the lowest-index maximizer
-            // win every frame, so an equal-percent candidate would displace the part
-            // being displayed. Seeding the switch decision with the current part's own
-            // percent means a candidate must be STRICTLY greater to take over.
+            // If any note in the current part is hit, it will be retained as the target
+            // unless a strictly better candidate is found.
             bool currentPartMatched = false;
             float currentPartPercent = 0f;
             VocalNote? currentPartNote = null;
@@ -403,11 +358,8 @@ namespace YARG.Core.Engine.Vocals.Engines
 
                                 if (partIndex == CurrentTargetHarmonyIndex)
                                 {
-                                    // ANY match on the current part marks it matched — even a
-                                    // 0% window-boundary match — so the retain branch below can
-                                    // supply the current part's note in the all-zero edge. Capture
-                                    // the FIRST matched note even at 0% (bestNote is null there),
-                                    // then only upgrade the recorded percent/note when strictly greater.
+                                    // ANY match on the current part marks it matched.
+                                    // This is used to retain the current part unless a strictly better candidate is found.
                                     currentPartMatched = true;
                                     if (hitPercent > currentPartPercent)
                                     {
@@ -435,9 +387,7 @@ namespace YARG.Core.Engine.Vocals.Engines
 
             if (hitAnyNote)
             {
-                // Retain the current part unless a candidate strictly beats its own
-                // matched percent (equal candidates never displace; the current part's
-                // note wins the target-note emit so the needle stays on the retained lane)
+                // Retain the current part unless a strictly better candidate was found
                 if (currentPartMatched && bestHitPercent <= currentPartPercent)
                 {
                     bestPartIndex = CurrentTargetHarmonyIndex;
@@ -450,28 +400,11 @@ namespace YARG.Core.Engine.Vocals.Engines
                     CurrentTargetHarmonyIndex = bestPartIndex;
                 }
 
-                // Real mics: always fire target note change so visuals can snap to the
-                // current note. On solo-only charts the part index never changes (always
-                // 0), so an on-change guard would never fire — leaving slot.TargetNote
-                // null and suppressing the trail.
-                //
-                // Bots are excluded: UpdateBot already emits OnTargetNoteChanged for the
-                // bot's assigned/effective part every tick. If CheckSingingHit also fired
-                // here — with the *globally* best-matching part, which is frequently harm1
-                // on unison/octave-equivalent pitches — the two emits fight and the bot's
-                // needle jumps between its own lane and harm1. Keeping this !IsBot is the
-                // invariant UpdateBot's emit relies on.
                 if (!IsBot)
                 {
                     OnTargetNoteChanged?.Invoke(bestNote!);
                 }
 
-                // Scale the hit by chart ticks elapsed since the last sing, matching
-                // YargVocalsEngine. PhraseTicksTotal is in chart ticks (hundreds to
-                // thousands per phrase); previously we just added bestHitPercent
-                // (a 0-1 value) once per UpdateHitLogic, so PhraseTicksHit could never
-                // approach PhraseTicksTotal and every phrase graded as "messy" no matter
-                // how perfectly the singer hit the notes.
                 var maxLeniency = 1.0 / EngineParameters.ApproximateVocalFps;
                 var lastTick = Math.Max(
                     SyncTrack.TimeToTick(CurrentTime - maxLeniency),
@@ -479,9 +412,6 @@ namespace YARG.Core.Engine.Vocals.Engines
                 var ticksSinceLast = CurrentTick - lastTick;
                 PhraseTicksHit += ticksSinceLast * bestHitPercent;
 
-                // Drive the visual "on note" state for real-mic singers. Without this,
-                // VocalsPlayer's single-mic path never sees _lastHitTime set, so the
-                // hitting particle trail never plays. Mirrors YargVocalsEngine.
                 OnHit?.Invoke(true);
 
                 // Trigger hit event
@@ -539,37 +469,12 @@ namespace YARG.Core.Engine.Vocals.Engines
             }
         }
 
-        /// <summary>
-        /// Get the current pitch for the single mic. Used by the coordinator to read
-        /// the sub-engine's current pitch state for visual feedback.
-        /// </summary>
-        public float GetCurrentPitch() => PitchSang;
-
-        /// <summary>
-        /// Get the bitmask of parts that the single mic is hitting this tick.
-        /// Used by the coordinator for visual feedback.
-        /// </summary>
-        public uint GetMicHittingParts() => _singleMicHittingParts;
-
         // The mask gates stale array entries when no credit was accumulated this tick.
         internal VocalNote? GetMatchedNote(int partIndex) =>
             partIndex >= 0 && partIndex < _matchedNotesThisTick.Length &&
-            (_singleMicHittingParts & (1u << partIndex)) != 0
+            (SingleMicHittingParts & (1u << partIndex)) != 0
                 ? _matchedNotesThisTick[partIndex] : null;
 
-        /// <summary>
-        /// Get the bitmask of parts that the single mic is hitting this tick through a
-        /// PITCHED note (a bit in <see cref="GetMicHittingParts"/> without the matching
-        /// bit here means that part was matched via a talkie/non-pitched note). Used by
-        /// the coordinator to classify a mic's matched set as all-talkie (broadcast
-        /// credit) vs any-pitched (conserved bucket).
-        /// </summary>
-        public uint GetMicHittingPitchedParts() => _singleMicHittingPitchedParts;
-
-        /// <summary>
-        /// Submit a pitch reading for the single mic. Used by the coordinator under
-        /// composition to push per-mic pitch into each sub-engine.
-        /// </summary>
         public void SetMicPitch(float pitch)
         {
             PitchSang = pitch;

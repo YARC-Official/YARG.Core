@@ -247,6 +247,11 @@ namespace YARG.Core.Engine.Vocals.Engines
                     botPartIndex: i,
                     isSubEngine: true,
                     schedulePhraseEnds: useSharedDirectCredit);
+                int mic = i;
+                _subEngines[i].OnSing += singing =>
+                {
+                    _micSangThisTick[mic] |= singing;
+                };
             }
 
             for (int j = 0; j < partCount; j++)
@@ -397,7 +402,7 @@ namespace YARG.Core.Engine.Vocals.Engines
         public float GetMicPitch(int micIndex)
         {
             if (micIndex < 0 || micIndex >= _micCount) return 0f;
-            return _subEngines[micIndex].GetCurrentPitch();
+            return _subEngines[micIndex].PitchSang;
         }
 
         public void ResetMicSangFlags()
@@ -426,7 +431,6 @@ namespace YARG.Core.Engine.Vocals.Engines
             {
                 case VocalsAction.Pitch:
                     _subEngines[mic].SetMicPitch(gameInput.Axis);
-                    _micSangThisTick[mic] = true; // unified needle sang-state (see below)
                     break;
                 case VocalsAction.Hit when gameInput.Button:
                     HasHit = true; // coordinator-level; percussion scored here (standalone fix)
@@ -506,8 +510,8 @@ namespace YARG.Core.Engine.Vocals.Engines
 
                 // Read the sub-engine's per-mic hitting-parts bitmask (single-tick),
                 // plus which of those matches were pitched (note-kind per matched part).
-                _micCurrentlyHittingParts[i] = _subEngines[i].GetMicHittingParts();
-                _micCurrentlyHittingPitchedParts[i] = _subEngines[i].GetMicHittingPitchedParts();
+                _micCurrentlyHittingParts[i] = _subEngines[i].SingleMicHittingParts;
+                _micCurrentlyHittingPitchedParts[i] = _subEngines[i].SingleMicHittingPitchedParts;
                 for (int part = 0; part < _allParts.Length; part++)
                 {
                     if ((_micCurrentlyHittingParts[i] & (1u << part)) != 0)
