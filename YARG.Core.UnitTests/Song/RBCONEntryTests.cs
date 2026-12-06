@@ -1,8 +1,13 @@
-﻿using NUnit.Framework;
+﻿using MoonscraperChartEditor.Song;
+using MoonscraperChartEditor.Song.IO;
+using NUnit.Framework;
+using YARG.Core.Chart;
 using YARG.Core.Extensions;
 using YARG.Core.IO;
 using YARG.Core.Song;
+using YARG.Core.Song.Cache;
 using YARG.Core.Venue;
+using ChartFormat = YARG.Core.Song.ChartFormat;
 
 namespace YARG.Core.UnitTests.Song;
 
@@ -103,6 +108,138 @@ public class RBCONEntryTests
 
                 Assert.That(entry[Instrument.Harmony].Intensity, Is.EqualTo(2));
                 Assert.That(entry[Instrument.Vocals].Intensity, Is.EqualTo(2));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [TestCase(null, 161)]
+    [TestCase(100, 100)]
+    public void LoadChart_UsesSongFolderSustainCutoffAndHopoThreshold(int? dtaHopoThreshold, int hopoThreshold)
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            string hopoNode = dtaHopoThreshold == null ? "" : $"(hopo_threshold {dtaHopoThreshold})";
+            string dta = $$"""
+                           ({{TEST_NODE_NAME}}
+                             (name "Test Song")
+                             (song
+                               (name "songs/{{TEST_NODE_NAME}}/{{TEST_NODE_NAME}}")
+                               (pans (0.0))
+                               (vols (0.0))
+                               (cores (0.0))
+                               {{hopoNode}}
+                             )
+                           )
+                           """;
+            // At 480 ticks per beat, sustains of 161 ticks or shorter are cut, as in song folders
+            int green = MidIOHelper.GUITAR_DIFF_START_LOOKUP[MoonSong.Difficulty.Expert];
+            var entry = CreateUnpackedEntry(root, TEST_NODE_NAME, dta, writeMidi: path => TestMidi.Write(path, 480,
+                MidIOHelper.GUITAR_TRACK, (0, 160, green), (hopoThreshold, 161, green + 1), (960, 10, green),
+                (960 + hopoThreshold + 1, 162, green + 1)));
+
+            var notes = entry.LoadChart()!.FiveFretGuitar.GetDifficulty(Difficulty.Expert).Notes;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(notes.Select(note => note.TickLength), Is.EqualTo(new uint[] { 0, 0, 0, 162 }));
+                Assert.That(notes.Select(note => note.Type),
+                    Is.EqualTo(new[] { GuitarNoteType.Strum, GuitarNoteType.Hopo, GuitarNoteType.Strum, GuitarNoteType.Strum }));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Test]
+    public void LoadChart_SnapsGuitarNotesAsItsSongFolderCopyDoes()
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            // A red 10 ticks after a green snaps into its chord and keeps its own length; a red 11 ticks after one
+            // doesn't snap
+            int green = MidIOHelper.GUITAR_DIFF_START_LOOKUP[MoonSong.Difficulty.Expert];
+            var (con, songFolder) = LoadChartWithSongFolderCopy(root, path => TestMidi.Write(path, 480,
+                MidIOHelper.GUITAR_TRACK, (0, 0, green), (10, 240, green + 1), (480, 0, green), (491, 0, green + 1)));
+
+            var notes = GetExpertGuitarNotes(con);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(notes, Is.EqualTo(new[]
+                {
+                    (0u, (int) FiveFretGuitarFret.Green, 0u), (0u, (int) FiveFretGuitarFret.Red, 240u),
+                    (480u, (int) FiveFretGuitarFret.Green, 0u), (491u, (int) FiveFretGuitarFret.Red, 0u),
+                }));
+                Assert.That(GetExpertGuitarNotes(songFolder), Is.EqualTo(notes));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Test]
+    public void LoadChart_SnapsNoDrumNotesAsItsSongFolderCopyDoes()
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            int kick = MidIOHelper.DRUMS_DIFF_START_LOOKUP[MoonSong.Difficulty.Expert];
+            var (con, songFolder) = LoadChartWithSongFolderCopy(root, path => TestMidi.Write(path, 480,
+                MidIOHelper.DRUMS_TRACK, (0, 0, kick), (5, 0, kick + 1)));
+
+            var notes = GetExpertDrumNotes(con.FourLaneDrums);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(notes, Is.EqualTo(new[] { (0u, (int) FourLaneDrumPad.Kick), (5u, (int) FourLaneDrumPad.RedDrum) }));
+                Assert.That(GetExpertDrumNotes(songFolder.FourLaneDrums), Is.EqualTo(notes));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Test]
+    public void LoadChart_ReadsNotesJustBeforeTomMarkersAsItsSongFolderCopyDoes()
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            // A yellow 3 ticks before a yellow tom marker and held into it is a tom; one 10 ticks before is a cymbal
+            int yellow = MidIOHelper.DRUMS_DIFF_START_LOOKUP[MoonSong.Difficulty.Expert] + 2;
+            var (con, songFolder) = LoadChartWithSongFolderCopy(root, path => TestMidi.Write(path, 480,
+                MidIOHelper.DRUMS_TRACK, (477, 20, yellow), (480, 120, 110), (950, 20, yellow), (960, 120, 110)));
+
+            var notes = GetExpertDrumNotes(con.ProDrums);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(notes, Is.EqualTo(new[]
+                {
+                    (477u, (int) FourLaneDrumPad.YellowDrum), (950u, (int) FourLaneDrumPad.YellowCymbal),
+                }));
+                Assert.That(GetExpertDrumNotes(songFolder.ProDrums), Is.EqualTo(notes));
             }
         }
         finally
@@ -440,15 +577,73 @@ public class RBCONEntryTests
         }
     }
 
+    private static (SongChart Con, SongChart SongFolder) LoadChartWithSongFolderCopy(string root,
+        Action<string> writeMidi)
+    {
+        var con = CreateUnpackedEntry(root, TEST_NODE_NAME, CreateBasicDta(TEST_NODE_NAME), writeMidi: writeMidi)
+            .LoadChart();
+
+        string songDirectory = Path.Combine(root, "songfolder");
+        Directory.CreateDirectory(songDirectory);
+        string midiPath = Path.Combine(songDirectory, "notes.mid");
+        writeMidi(midiPath);
+        string iniPath = Path.Combine(songDirectory, "song.ini");
+        File.WriteAllText(iniPath, "[song]\nname = Test Song\nsong_length = 1000\n");
+        var songFolderEntry = UnpackedIniEntry.ProcessNewEntry(songDirectory, new FileInfo(midiPath), ChartFormat.Mid,
+            new FileInfo(iniPath), "", new FileCollection(new DirectoryInfo(songDirectory)));
+        Assert.That(songFolderEntry.HasValue, Is.True, $"Expected ini creation to succeed, but got {songFolderEntry.Error}.");
+        var songFolder = songFolderEntry.Value.LoadChart();
+
+        Assert.That(con, Is.Not.Null);
+        Assert.That(songFolder, Is.Not.Null);
+        return (con!, songFolder!);
+    }
+
+    private static List<(uint Tick, int Fret, uint TickLength)> GetExpertGuitarNotes(SongChart chart)
+    {
+        var notes = new List<(uint, int, uint)>();
+        foreach (var chord in chart.FiveFretGuitar.GetDifficulty(Difficulty.Expert).Notes)
+        {
+            foreach (var note in chord.AllNotes)
+            {
+                notes.Add((note.Tick, note.Fret, note.TickLength));
+            }
+        }
+
+        return notes;
+    }
+
+    private static List<(uint Tick, int Pad)> GetExpertDrumNotes(InstrumentTrack<DrumNote> track)
+    {
+        var notes = new List<(uint, int)>();
+        foreach (var chord in track.GetDifficulty(Difficulty.Expert).Notes)
+        {
+            foreach (var note in chord.AllNotes)
+            {
+                notes.Add((note.Tick, note.Pad));
+            }
+        }
+
+        return notes;
+    }
+
     private static RBCONEntry CreateUnpackedEntry(string root, string nodeName, string dtaText,
-        int moggVersion = RBCONEntry.UNENCRYPTED_MOGG, bool isPs3 = false, Action<string>? beforeScan = null)
+        int moggVersion = RBCONEntry.UNENCRYPTED_MOGG, bool isPs3 = false, Action<string>? writeMidi = null,
+        Action<string>? beforeScan = null)
     {
         string songDirectory = Path.Combine(root, nodeName);
         Directory.CreateDirectory(songDirectory);
 
         string midiExtension = isPs3 ? ".mid.edat" : ".mid";
         string midiPath = Path.Combine(songDirectory, nodeName + midiExtension);
-        File.Copy(GetTestMidiPath(), midiPath);
+        if (writeMidi != null)
+        {
+            writeMidi(midiPath);
+        }
+        else
+        {
+            File.Copy(GetTestMidiPath(), midiPath);
+        }
         beforeScan?.Invoke(midiPath);
 
         string moggPath = Path.Combine(songDirectory, $"{nodeName}.mogg");

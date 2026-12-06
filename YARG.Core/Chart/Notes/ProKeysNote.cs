@@ -50,10 +50,21 @@ namespace YARG.Core.Chart
             NoteMask |= GetKeyMask(note.Key);
         }
 
+        protected override bool IsSameLane(ProKeysNote other)
+        {
+            return other.Key == Key;
+        }
+
         public override void ResetNoteState()
         {
             base.ResetNoteState();
             ProKeysFlags = _proKeysFlags;
+        }
+
+        public void ActivateFlag(ProKeysNoteFlags proKeysNoteFlag)
+        {
+            _proKeysFlags |= proKeysNoteFlag;
+            ProKeysFlags |= proKeysNoteFlag;
         }
 
         protected override void CopyFlags(ProKeysNote other)

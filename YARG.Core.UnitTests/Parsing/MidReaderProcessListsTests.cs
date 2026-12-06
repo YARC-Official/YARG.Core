@@ -131,6 +131,143 @@ public class MidReaderProcessListsTests
         }
     }
 
+    // The Expert yellow notes, with a yellow tom marker from tick 192 to 384
+    private static List<MoonNote> ReadYellowNotesWithTomMarkerAt192(params object[] eventItems)
+    {
+        var midi = MakeMidi(MakeTrack(MidIOHelper.DRUMS_TRACK,
+            new object[] { Note(192, 384, 110) }.Concat(eventItems).ToArray()));
+
+        return MidReader.ReadMidi(midi).GetChart(MoonInstrument.Drums, Difficulty.Expert).notes;
+    }
+
+    [TestCase(191)]
+    [TestCase(183)]
+    public void ReadMidi_ReadsANoteHeldIntoATomMarkerAsATomIfItStartedFewerThan10TicksBefore(long startTick)
+    {
+        // Held to tick 200, a sustain the cutoff still cuts
+        var note = ReadYellowNotesWithTomMarkerAt192(Note(startTick, 200, 98)).Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            AssertDoesNotHaveFlag(note, Flags.ProDrums_Cymbal);
+            Assert.That(note.length, Is.EqualTo(0));
+        }
+    }
+
+    [TestCase(182, 200)]
+    [TestCase(189, 191)]
+    [TestCase(189, 192)]
+    public void ReadMidi_ReadsANoteBeforeATomMarkerAsACymbalIfItStartedEarlierOrEndsByTheMarker(long startTick,
+        long endTick)
+    {
+        var note = ReadYellowNotesWithTomMarkerAt192(Note(startTick, endTick, 98)).Single();
+
+        AssertHasFlag(note, Flags.ProDrums_Cymbal);
+    }
+
+    // A yellow from tick 0 to 20, before a yellow tom marker that starts 1, 9 or 10 ticks later
+    [TestCase(1, false)]
+    [TestCase(9, false)]
+    [TestCase(10, true)]
+    public void ReadMidi_ReadsANoteAtTick0BeforeATomMarkerAsOtherNotesAre(long markerStartTick, bool isCymbal)
+    {
+        var midi = MakeMidi(MakeTrack(MidIOHelper.DRUMS_TRACK,
+            Note(markerStartTick, 192, 110), Note(0, 20, 98)));
+
+        var note = MidReader.ReadMidi(midi).GetChart(MoonInstrument.Drums, Difficulty.Expert).notes.Single();
+
+        if (isCymbal)
+            AssertHasFlag(note, Flags.ProDrums_Cymbal);
+        else
+            AssertDoesNotHaveFlag(note, Flags.ProDrums_Cymbal);
+    }
+
+    [Test]
+    public void ReadMidi_ReadsANoteThatStartsDuringATomMarkerAsATom()
+    {
+        var note = ReadYellowNotesWithTomMarkerAt192(Note(300, 310, 98)).Single();
+
+        AssertDoesNotHaveFlag(note, Flags.ProDrums_Cymbal);
+    }
+
+    [Test]
+    public void ReadMidi_ReadsEachDifficultysNoteBeforeATomMarkerByItsOwnLength()
+    {
+        var hardYellow = MidIOHelper.DRUMS_DIFF_START_LOOKUP[Difficulty.Hard] + 2;
+        var midi = MakeMidi(MakeTrack(MidIOHelper.DRUMS_TRACK,
+            Note(192, 384, 110), Note(189, 200, 98), Note(189, 192, hardYellow)));
+
+        var song = MidReader.ReadMidi(midi);
+
+        using (Assert.EnterMultipleScope())
+        {
+            AssertDoesNotHaveFlag(song.GetChart(MoonInstrument.Drums, Difficulty.Expert).notes.Single(),
+                Flags.ProDrums_Cymbal);
+            AssertHasFlag(song.GetChart(MoonInstrument.Drums, Difficulty.Hard).notes.Single(), Flags.ProDrums_Cymbal);
+        }
+    }
+
+    // The note is under a first marker, which ends as the second starts, or after the second ends
+    [TestCase(192)]
+    [TestCase(480)]
+    public void ReadMidi_KeepsANoteHeldFromOneTomMarkerIntoTheNextATom(long firstMarkerEndTick)
+    {
+        var note = ReadYellowNotesWithTomMarkerAt192(Note(96, firstMarkerEndTick, 110), Note(189, 200, 98)).Single();
+
+        AssertDoesNotHaveFlag(note, Flags.ProDrums_Cymbal);
+    }
+
+    // The vocal notes, with a censorship marker from tick 192 to 202
+    private static List<MoonNote> ReadVocalNotesWithCensorshipMarkerAt192(long markerLookback, long noteStartTick)
+    {
+        var settings = ParseSettings.Default_Midi;
+        settings.MarkerLookback = markerLookback;
+        var midi = MakeMidi(MakeTrack(MidIOHelper.VOCALS_TRACK,
+            Text(0, $"[{MidIOHelper.CENSORSHIP_MARKERS_TEXT}]"),
+            Note(noteStartTick, noteStartTick + 2, 60),
+            Note(192, 202, MidIOHelper.VOCAL_CENSORSHIP)));
+
+        return MidReader.ReadMidi(ref settings, midi).GetChart(MoonInstrument.Vocals, Difficulty.Expert).notes;
+    }
+
+    [Test]
+    public void ReadMidi_CensorsAVocalNoteJustBeforeAMarkerByTheMarkerLookback()
+    {
+        var note = ReadVocalNotesWithCensorshipMarkerAt192(10, 187).Single();
+
+        AssertHasFlag(note, Flags.Vocals_Censorship);
+    }
+
+    [TestCase(10, 181)]
+    [TestCase(0, 187)]
+    public void ReadMidi_DoesNotCensorAVocalNoteBeforeAMarkerBeyondTheMarkerLookback(long markerLookback,
+        long noteStartTick)
+    {
+        var note = ReadVocalNotesWithCensorshipMarkerAt192(markerLookback, noteStartTick).Single();
+
+        AssertDoesNotHaveFlag(note, Flags.Vocals_Censorship);
+    }
+
+    // Held into the marker and started fewer than 10 ticks before it, a note is a tom. Otherwise it's a cymbal
+    [TestCase(187, 200, false)]
+    [TestCase(182, 200, true)]
+    [TestCase(189, 192, true)]
+    public void ReadMidi_ReadsNotesBeforeATomMarkerByRockBandsRuleWhateverTheMarkerLookback(long startTick,
+        long endTick, bool isCymbal)
+    {
+        var settings = ParseSettings.Default_Midi;
+        settings.MarkerLookback = 10;
+        var midi = MakeMidi(MakeTrack(MidIOHelper.DRUMS_TRACK,
+            Note(192, 384, 110), Note(startTick, endTick, 98)));
+
+        var note = MidReader.ReadMidi(ref settings, midi).GetChart(MoonInstrument.Drums, Difficulty.Expert).notes.Single();
+
+        if (isCymbal)
+            AssertHasFlag(note, Flags.ProDrums_Cymbal);
+        else
+            AssertDoesNotHaveFlag(note, Flags.ProDrums_Cymbal);
+    }
+
     // Pro drums by the tom marker over the yellow note at tick 0, and the given events, of which the test looks at
     // tick 192
     private static List<MoonNote> ReadProDrumsTick192(DrumsType drumsType, params object[] eventItems)
@@ -292,6 +429,30 @@ public class MidReaderProcessListsTests
         var notes = song.GetChart(MoonInstrument.Drums, Difficulty.Expert).notes;
 
         Assert.That(notes.Select(note => note.drumPad), Is.EquivalentTo(new[] { DrumPad.Orange, DrumPad.Green }));
+    }
+
+    // A green tom marker from tick 960 covers no note. A green held into it from tick 955 makes the drums pro, so the
+    // 101 at the tick of a 100 becomes a blue tom; a yellow, or a green that ends as the marker starts, doesn't
+    [TestCase(100, 970, true)]
+    [TestCase(98, 970, false)]
+    [TestCase(100, 960, false)]
+    public void ReadMidi_CountsANoteHeldIntoATomMarkerOfItsColorTowardProDrums(int heldNoteNumber,
+        long heldNoteEndTick, bool proDrums)
+    {
+        var settings = ParseSettings.Default_Midi;
+        settings.DrumsType = DrumsType.FourLane;
+        var midi = MakeMidi(MakeTrack(MidIOHelper.DRUMS_TRACK,
+            Note(192, 202, 100),
+            Note(192, 202, 101),
+            Note(955, heldNoteEndTick, heldNoteNumber),
+            Note(960, 970, 112)));
+
+        var song = MidReader.ReadMidi(ref settings, midi);
+        var notes = song.GetChart(MoonInstrument.Drums, Difficulty.Expert).notes.Where(note => note.tick == 192);
+
+        Assert.That(notes.Select(note => note.drumPad), Is.EquivalentTo(proDrums
+            ? new[] { DrumPad.Orange, DrumPad.Blue }
+            : new[] { DrumPad.Orange, DrumPad.Green }));
     }
 
     [Test]
@@ -547,6 +708,32 @@ public class MidReaderProcessListsTests
             Assert.That(notes, Has.Count.EqualTo(1));
             Assert.That(notes[0].guitarFret, Is.EqualTo(GuitarFret.Green));
         }
+    }
+
+    [Test]
+    public void ReadMidi_DefaultSustainCutoffIncludesAThirdOfABeatPlusOneTick()
+    {
+        var green = MidIOHelper.GUITAR_DIFF_START_LOOKUP[Difficulty.Expert];
+        var midi = MakeMidi(MakeTrack(MidIOHelper.GUITAR_TRACK,
+            Note(0, 64, green),
+            Note(192, 192 + 65, green),
+            Note(384, 384 + 66, green)));
+
+        var song = MidReader.ReadMidi(midi);
+        var notes = song.GetChart(MoonInstrument.Guitar, Difficulty.Expert).notes;
+
+        Assert.That(notes.Select(note => note.length), Is.EqualTo(new uint[] { 0, 0, 66 }));
+    }
+
+    [Test]
+    public void ReadMidi_UsesHopoThresholdAsGiven()
+    {
+        var settings = ParseSettings.Default_Midi;
+        settings.HopoThreshold = 100;
+
+        var song = MidReader.ReadMidi(ref settings, MakeMidi());
+
+        Assert.That(song.hopoThreshold, Is.EqualTo(100));
     }
 
     [Test]

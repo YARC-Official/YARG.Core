@@ -26,10 +26,17 @@ namespace YARG.Core.IO.Ini
         public readonly string Output;
         public readonly ModifierType Type;
 
-        public IniModifierOutline(string output, ModifierType type)
+        /// <summary>
+        /// Leaves a blank value (nothing, or only white space) out of the collection, as if the key were missing,
+        /// where a number key otherwise reads a blank as 0. For keys where 0 is a real setting that a blank must not choose.
+        /// </summary>
+        public readonly bool BlankIsUnset;
+
+        public IniModifierOutline(string output, ModifierType type, bool blankIsUnset = false)
         {
             Output = output;
             Type = type;
+            BlankIsUnset = blankIsUnset;
         }
     };
 
@@ -88,6 +95,11 @@ namespace YARG.Core.IO.Ini
                     }
                 case ModifierType.Int64:
                     {
+                        // After the key's `=`, a blank value leaves the container at the end of the line
+                        if (outline.BlankIsUnset && (container.IsAtEnd() || container.Get() == '\n'))
+                        {
+                            break;
+                        }
                         if (!YARGTextReader.TryExtract(ref container, out long value))
                         {
                             value = 0;
@@ -181,6 +193,18 @@ namespace YARG.Core.IO.Ini
             }
         }
 
+        private static unsafe bool IsBlank(in YARGTextContainer<byte> container, int length)
+        {
+            for (int i = 0; i < length; ++i)
+            {
+                if (container.PositionPointer[i] > YARGTextReader.WHITESPACE_LIMIT)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         public void AddSng(ref YARGTextContainer<byte> container, int length, in IniModifierOutline outline)
         {
             switch (outline.Type)
@@ -204,6 +228,11 @@ namespace YARG.Core.IO.Ini
                     }
                 case ModifierType.Int64:
                     {
+                        // An SNG value carries its length, so a blank one is only white space
+                        if (outline.BlankIsUnset && IsBlank(in container, length))
+                        {
+                            break;
+                        }
                         if (!YARGTextReader.TryExtract(ref container, out long value))
                         {
                             value = 0;
