@@ -826,24 +826,30 @@ public sealed class FreeVocalsEngineTests
             .GetField("_singleMicPartHits", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_singleMicPartHits not found");
         var partHits = (double[])singleMicPartHitsField.GetValue(engine)!;
-        Assert.That(partHits[0], Is.GreaterThan(0.0),
-            "Setup: the mic matched the pitched E4 line during the drive");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(partHits[0], Is.GreaterThan(0.0),
+                    "Setup: the mic matched the pitched E4 line during the drive");
 
-        // Chart exhaustion: the getters must not keep exposing the last match.
-        Assert.That(engine.GetMicHittingParts(), Is.EqualTo(0u),
-            "After the chart is exhausted the hitting mask must clear (RED " +
-            "today: the last pre-exhaustion match stays exposed)");
-        Assert.That(engine.GetMicHittingPitchedParts(), Is.EqualTo(0u),
-            "After the chart is exhausted the pitched mask must clear (RED " +
-            "today)");
+            // Chart exhaustion: the getters must not keep exposing the last match.
+            Assert.That(engine.SingleMicHittingParts, Is.Zero,
+                "After the chart is exhausted the hitting mask must clear (RED " +
+                "today: the last pre-exhaustion match stays exposed)");
+            Assert.That(engine.SingleMicHittingPitchedParts, Is.Zero,
+                "After the chart is exhausted the pitched mask must clear (RED " +
+                "today)");
+        }
 
         // Reset (rewind/practice seek): the stale masks must not survive it.
         engine.Reset();
-        Assert.That(engine.GetMicHittingParts(), Is.EqualTo(0u),
-            "After Reset() the stale hitting mask must be gone (RED today: the " +
-            "pre-reset match stays exposed)");
-        Assert.That(engine.GetMicHittingPitchedParts(), Is.EqualTo(0u),
-            "After Reset() the stale pitched mask must be gone (RED today)");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(engine.SingleMicHittingParts, Is.Zero,
+                    "After Reset() the stale hitting mask must be gone (RED today: the " +
+                    "pre-reset match stays exposed)");
+            Assert.That(engine.SingleMicHittingPitchedParts, Is.Zero,
+                "After Reset() the stale pitched mask must be gone (RED today)");
+        }
     }
 
     // ================================================================
