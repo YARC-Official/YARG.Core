@@ -71,8 +71,7 @@ namespace YARG.Core.IO.Ini
         public void Add<TChar>(ref YARGTextContainer<TChar> container, in IniModifierOutline outline, bool isChartFile)
             where TChar : unmanaged, IConvertible
         {
-            // After the key's `=`, a blank value leaves the container at the end of the line
-            if (IsNumber(outline.Type) && (container.IsAtEnd() || container.Get() == '\n'))
+            if (IsNumber(outline.Type) && IsBlank(in container, isChartFile))
             {
                 Remove(in outline);
                 return;
@@ -343,16 +342,41 @@ namespace YARG.Core.IO.Ini
             }
         }
 
+        private static bool IsBlank<TChar>(in YARGTextContainer<TChar> container, bool isChartFile)
+            where TChar : unmanaged, IConvertible
+        {
+            // After the key's `=`, a blank value leaves the container at the end of the line
+            if (container.IsAtEnd() || container.Get() == '\n')
+            {
+                return true;
+            }
+
+            // White space outside of ASCII, such as a no-break space, is blank too, as `ExtractText` trims it
+            if (container.Get() < 0x80)
+            {
+                return false;
+            }
+            var value = container;
+            return YARGTextReader.ExtractText(ref value, isChartFile).Length == 0;
+        }
+
         private static unsafe bool IsBlank(in YARGTextContainer<byte> container, int length)
         {
+            bool isAscii = true;
             for (int i = 0; i < length; ++i)
             {
-                if (container.PositionPointer[i] > YARGTextReader.WHITESPACE_LIMIT)
+                byte b = container.PositionPointer[i];
+                if (b >= 0x80)
+                {
+                    isAscii = false;
+                }
+                else if (b > YARGTextReader.WHITESPACE_LIMIT)
                 {
                     return false;
                 }
             }
-            return true;
+            // White space outside of ASCII, such as a no-break space, is blank too, as `AddWholeNumber` trims it
+            return isAscii || string.IsNullOrWhiteSpace(Encoding.UTF8.GetString(container.PositionPointer, length));
         }
 
         public void Union(IniModifierCollection source)
