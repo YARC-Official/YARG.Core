@@ -129,6 +129,12 @@ namespace YARG.Core.IO
         /// </summary>
         public static string DecodeFile(FixedArray<byte> data)
         {
+            // Too short for a byte order mark check, and for a section
+            if (data.Length < 3)
+            {
+                return string.Empty;
+            }
+
             if (TryUTF8(data, out var byteContainer))
             {
                 return DecodeRemainder(in byteContainer);

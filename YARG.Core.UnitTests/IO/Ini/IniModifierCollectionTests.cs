@@ -122,12 +122,28 @@ public class IniModifierCollectionTests
     {
         var collection = new IniModifierCollection();
 
-        // A blank value is nothing, or only white space, up to the end of the line
-        foreach (string blank in new[] { "", "   ", "\t\n5", "  \r\n5" })
+        // A blank value is nothing, or only white space, up to the end of the line, no-break spaces too
+        foreach (string blank in new[] { "", "   ", "\t\n5", "  \r\n5", "\u00A0", " \u00A0\t\n5", "\u00A0\r\n5" })
         {
             AddRawModifier(collection, "blank", blank, type);
         }
         AddModifier(collection, "zero", "0", type);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(collection.Contains("blank"), Is.False);
+            Assert.That(collection.Contains("zero"), Is.True);
+        }
+    }
+
+    [TestCase(ModifierType.Int64)]
+    [TestCase(ModifierType.Double)]
+    public void Add_LeavesChartSongValueOfOnlyANoBreakSpaceOutAsNotSet(ModifierType type)
+    {
+        var collection = new IniModifierCollection();
+
+        AddRawModifier(collection, "blank", "\u00A0\r\n", type, isChartFile: true);
+        AddModifier(collection, "zero", "0", type, isChartFile: true);
 
         using (Assert.EnterMultipleScope())
         {
@@ -151,12 +167,14 @@ public class IniModifierCollectionTests
 
         AddSngModifier(collection, "empty", "", type);
         AddSngModifier(collection, "spaces", "   ", type);
+        AddSngModifier(collection, "no_break_space", " \u00A0", type);
         AddSngModifier(collection, "zero", "0", type);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(collection.Contains("empty"), Is.False);
             Assert.That(collection.Contains("spaces"), Is.False);
+            Assert.That(collection.Contains("no_break_space"), Is.False);
             Assert.That(collection.Contains("zero"), Is.True);
         }
     }
@@ -372,7 +390,8 @@ public class IniModifierCollectionTests
     }
 
     // Unlike AddModifier, leaves the value's leading white space and line breaks, as the reader does at a key's `=`
-    private static void AddRawModifier(IniModifierCollection collection, string output, string rawValue, ModifierType type)
+    private static void AddRawModifier(IniModifierCollection collection, string output, string rawValue, ModifierType type,
+        bool isChartFile = false)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(rawValue);
         using var buffer = FixedArray<byte>.Alloc(bytes.Length);
@@ -382,7 +401,7 @@ public class IniModifierCollectionTests
         YARGTextReader.SkipWhitespace(ref container);
 
         var outline = new IniModifierOutline(output, type);
-        collection.Add(ref container, in outline, false);
+        collection.Add(ref container, in outline, isChartFile);
     }
 
     private static void AddModifier(IniModifierCollection collection, string output, string rawValue, ModifierType type,

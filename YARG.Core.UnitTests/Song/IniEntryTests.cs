@@ -354,6 +354,7 @@ public class IniEntryTests
     [TestCase("")]
     [TestCase("   ")]
     [TestCase("\t")]
+    [TestCase("\u00A0")]
     public void CreateIniEntry_ReadsBlankNumberValuesAsNotSet(string blank)
     {
         string root = CreateTempDirectory();
@@ -372,6 +373,27 @@ public class IniEntryTests
                 Assert.That(entry.PreviewStartMilliseconds, Is.EqualTo(-1));
                 Assert.That(entry.BandDifficulty, Is.EqualTo(4));
             }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [TestCase("")]
+    [TestCase("\u00A0")]
+    public void CreateIniEntry_BlankPreviewRangeLeavesPreviewStartTime(string blank)
+    {
+        string root = CreateTempDirectory();
+        try
+        {
+            var entry = CreateIniEntry(root, "testsong",
+                $"[song]\nname = Test\nsong_length = 10000\npreview ={blank}\npreview_start_time = 5000\n");
+
+            Assert.That(entry.PreviewStartMilliseconds, Is.EqualTo(5000));
         }
         finally
         {
