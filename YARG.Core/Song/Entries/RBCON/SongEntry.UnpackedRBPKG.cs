@@ -71,6 +71,7 @@ namespace YARG.Core.Song
                     return new ScanUnexpected(result);
                 }
                 entry._midiLastWrite = AbridgedFileInfo.NormalizedLastWrite(midiInfo);
+                entry._lastModifiedTime = midiInfo.LastWriteTime;
                 entry.SetSortStrings();
                 return entry;
             }

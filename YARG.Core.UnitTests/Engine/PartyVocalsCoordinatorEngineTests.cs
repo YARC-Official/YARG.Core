@@ -7,6 +7,7 @@ using YARG.Core.Chart;
 using YARG.Core.Engine;
 using YARG.Core.Engine.Vocals;
 using YARG.Core.Engine.Vocals.Engines;
+using YARG.Core.Game;
 using YARG.Core.Input;
 
 namespace YARG.Core.UnitTests.Engine;
@@ -14,6 +15,149 @@ namespace YARG.Core.UnitTests.Engine;
 [TestFixture]
 public sealed class PartyVocalsCoordinatorEngineTests
 {
+    [TestCase(64, 64f, 0.25, PhraseGrade.Miss)]
+    [TestCase(-1, 64f, 0.25, PhraseGrade.Miss)]
+    [TestCase(64, 64.875f, 0.25, PhraseGrade.Miss)]
+    [TestCase(64, 64.875f, 0.25, PhraseGrade.Miss, true)]
+    [TestCase(64, 64f, 0.25, PhraseGrade.Miss, false, true)]
+    [TestCase(64, 64f, 0.55, PhraseGrade.Awesome)]
+    [TestCase(-1, 64f, 0.55, PhraseGrade.Awesome)]
+    [TestCase(64, 64f, 0.25, PhraseGrade.Miss, false, false, true)]
+    public void PreparedHarm2DirectCreditFollowsSessionScoringRules(int notePitch, float micPitch, double duration,
+        PhraseGrade singleGrade, bool staggered = false, bool mixed = false, bool historical = false)
+    {
+        var chart = new SongChart(480);
+        for (int part = 0; part < 3; part++)
+        {
+            chart.Harmony.Parts.Add(CreateVocalsPart(isHarmony: true));
+        }
+        AddPhrase(chart.Harmony.Parts[0], 0, 960, 64);
+        AddPhrase(chart.Harmony.Parts[2], 0, 960, 64);
+
+        var harm2 = chart.Harmony.Parts[1];
+        var note = new VocalNote(NoteFlags.StarPower, false, 0, 1, 0, 960);
+        note.AddChildNote(new VocalNote(notePitch, 1, VocalNoteType.Lyric, 0, 0.5, 0, 480));
+        if (mixed)
+        {
+            note.AddChildNote(new VocalNote(-1, 1, VocalNoteType.Lyric, 0, 0.5, 0, 480));
+        }
+        harm2.NotePhrases.Add(new VocalsPhrase(0, 1, 0, 960, note, new()));
+        harm2.OtherPhrases.Add(new Phrase(PhraseType.StarPower, 0, 1, 0, 960));
+        AddPercussionPhrase(harm2, 1440, 960, harmonyPart: 1);
+
+        var single = Play(1);
+        var group = Play(5);
+        var singlePhrase = single.Phrases.Single();
+        var groupPhrase = group.Phrases.Single();
+        var groupGrade = historical ? PhraseGrade.Awesome : singleGrade;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(singlePhrase.Grade, Is.EqualTo(singleGrade));
+            Assert.That(groupPhrase.Grade, Is.EqualTo(groupGrade));
+            Assert.That(groupPhrase.Parts.Select(part => part.PartIndex), Is.EqualTo(new[] { 1 }));
+            if (historical)
+            {
+                Assert.That(singlePhrase.Parts.Single().Meter, Is.EqualTo(0.5).Within(Epsilon));
+                Assert.That(groupPhrase.Parts.Single().Meter, Is.EqualTo(1));
+                Assert.That(group.Stats.TotalScore, Is.GreaterThan(single.Stats.TotalScore));
+            }
+            else
+            {
+                Assert.That(groupPhrase.Parts.Single().Meter, Is.EqualTo(singlePhrase.Parts.Single().Meter).Within(Epsilon));
+                Assert.That(group.Stats.TotalScore, Is.EqualTo(single.Stats.TotalScore));
+                Assert.That(group.Stats.MaxCombo, Is.EqualTo(single.Stats.MaxCombo));
+                Assert.That(group.Stats.StarPowerTickAmount, Is.EqualTo(single.Stats.StarPowerTickAmount));
+            }
+            if (micPitch != 64f)
+            {
+                Assert.That(singlePhrase.Parts.Single().Meter, Is.GreaterThan(0).And.LessThan(0.5));
+            }
+            Assert.That(group.Stats.TotalStarPowerPhrases, Is.EqualTo(1));
+            Assert.That(group.Stats.StarPowerPhrasesHit, Is.EqualTo(groupGrade == PhraseGrade.Awesome ? 1 : 0));
+            Assert.That(single.Taps, Is.EqualTo(1));
+            Assert.That(group.Taps, Is.EqualTo(1));
+        }
+
+        (VocalsStats Stats, List<(PhraseGrade Grade, IReadOnlyList<PartyPartResult> Parts)> Phrases, int Taps) Play(int micCount)
+        {
+            var parts = VocalChartSelector.PrepareParts(chart, VocalChartSelection.Harm2, new YargProfile());
+            var merged = PartyVocalsCoordinatorEngine.BuildMergedTrack(parts, parts[0].CloneAsInstrumentDifficulty());
+            var sync = CreateSyncTrack();
+            var engine = historical
+                ? new PartyVocalsCoordinatorEngine(merged, parts, sync, EngineParams, false, micCount)
+                : new PartyVocalsCoordinatorEngine(merged, parts, sync, EngineParams, false, micCount, useSharedDirectCredit: true);
+            var phrases = new List<(PhraseGrade, IReadOnlyList<PartyPartResult>)>();
+            int taps = 0;
+            engine.OnPartyVocalsPhrase += (grade, results, _) =>
+            {
+                if (results.Count != 0)
+                {
+                    phrases.Add((grade, results));
+                }
+            };
+            engine.OnNoteHit += (_, hit) =>
+            {
+                if (hit.IsPercussion)
+                {
+                    taps++;
+                }
+            };
+
+            int frameCount = (int) (duration * ApproximateVocalFps);
+            for (int frame = 0; frame < frameCount; frame++)
+            {
+                double time = (frame + 1) / ApproximateVocalFps;
+                for (int mic = 0; mic < micCount; mic++)
+                {
+                    double offset = staggered && frame > 0 && frame < frameCount - 1 ? mic / 600d : 0;
+                    float pitch = mixed && mic != 0 ? 70f : micPitch;
+                    var input = new GameInput(time + offset, PartyVocalsInput.Pack(mic, VocalsAction.Pitch), pitch);
+                    engine.QueueInput(ref input);
+                }
+                engine.Update(time + 0.008);
+            }
+            engine.Update(1.4);
+            for (int mic = 0; mic < micCount; mic++)
+            {
+                var tap = new GameInput(1.5, PartyVocalsInput.Pack(mic, VocalsAction.Hit), true);
+                engine.QueueInput(ref tap);
+            }
+            engine.Update(2.6);
+            return (engine.EngineStats, phrases, taps);
+        }
+    }
+
+    // Input from a nonexistent mic slot must not produce a percussion hit.
+    [TestCase(-1)]
+    [TestCase(2)]
+    public void OutOfRangeMicInputCannotHitPercussion(int mic)
+    {
+        var parts = new List<VocalsPart> { CreateVocalsPart() };
+        AddPercussionPhrase(parts[0], 4800, 960);
+        var engine = CreateCoordinator(parts, 2);
+        int hits = 0;
+        engine.OnNoteHit += (_, note) => { if (note.IsPercussion) hits++; };
+        engine.Update(4.9);
+        var input = new GameInput(5, PartyVocalsInput.Pack(mic, VocalsAction.Hit), true);
+        engine.QueueInput(ref input);
+        engine.Update(6.5);
+        Assert.That(hits, Is.Zero);
+    }
+
+    // Input from a nonexistent mic slot must not set the shared star-power activation flag.
+    [TestCase(-1)]
+    [TestCase(2)]
+    public void OutOfRangeMicInputCannotActivateStarPower(int mic)
+    {
+        var parts = new List<VocalsPart> { CreateVocalsPart() };
+        AddPhrase(parts[0], 0, 960, 60);
+        var engine = CreateCoordinator(parts, 2);
+        var input = new GameInput(0.1, PartyVocalsInput.Pack(mic, VocalsAction.StarPower), true);
+        engine.QueueInput(ref input);
+        engine.Update(0.1);
+        Assert.That(engine.IsStarPowerInputActive, Is.False);
+    }
+
     private const double AwesomeThreshold = 0.75;
     private const double Epsilon = 1e-9;
     private const double ApproximateVocalFps = 60.0;
@@ -65,6 +209,35 @@ public sealed class PartyVocalsCoordinatorEngineTests
         sync.Tempos.Add(new TempoChange(120.0, 0.0, 0));
         sync.TimeSignatures.Add(new TimeSignatureChange(4, 4, 0.0, 0, 0, 0, 0, 0));
         return sync;
+    }
+
+    [Test]
+    public void CooperativePhraseCreditIsIndependentOfUpdatesBetweenMicrophoneInputs()
+    {
+        var parts = new List<VocalsPart> { CreateVocalsPart(true) };
+        AddPhrase(parts[0], 0, 960, 60);
+        AddPhrase(parts[0], 960, 960, 60);
+
+        (uint ticks, int score) Play(bool extraUpdates)
+        {
+            var engine = new PartyVocalsCoordinatorEngine(parts[0].CloneAsInstrumentDifficulty(),
+                parts, CreateSyncTrack(), EngineParams, false, 2, useSharedDirectCredit: true);
+            engine.Update(0.99);
+            if (extraUpdates)
+            {
+                engine.Update(1.0006);
+                engine.Update(1.002);
+            }
+            var pitch = new GameInput(1.022, PartyVocalsInput.Pack(1, VocalsAction.Pitch), 60f);
+            engine.QueueInput(ref pitch);
+            engine.Update(pitch.Time);
+            engine.Update(2.1);
+            return (engine.EngineStats.TicksHit, engine.EngineStats.TotalScore);
+        }
+
+        var fine = Play(true);
+        Assert.That(fine.ticks, Is.Positive);
+        Assert.That(Play(false), Is.EqualTo(fine));
     }
 
     private static void AddPhrase(VocalsPart part, uint tickOffset, uint tickLength, int midiPitch)
@@ -164,7 +337,7 @@ public sealed class PartyVocalsCoordinatorEngineTests
     // its tick. (Previously this hardcoded Time=0.0/TimeLength=1.0, giving every note the
     // hit window [0.0, 1.0] — wide and zero-anchored, which masked the coordinator's
     // percussion-window bug; see docs/bugs/party-vocals-percussion-broken.md.)
-    private static void AddPercussionPhrase(VocalsPart part, uint tickOffset, uint tickLength)
+    private static void AddPercussionPhrase(VocalsPart part, uint tickOffset, uint tickLength, int harmonyPart = 0)
     {
         const double secondsPerTick = 1.0 / 960.0;
         double phraseTime = tickOffset * secondsPerTick;
@@ -172,7 +345,7 @@ public sealed class PartyVocalsCoordinatorEngineTests
         uint percTickLen = tickLength / 2;
 
         var note = new VocalNote(NoteFlags.None, false, phraseTime, phraseLen, tickOffset, tickLength);
-        var percussionNote = new VocalNote(-1, 0, VocalNoteType.Percussion,
+        var percussionNote = new VocalNote(-1, harmonyPart, VocalNoteType.Percussion,
             phraseTime, percTickLen * secondsPerTick, tickOffset, percTickLen);
         note.AddChildNote(percussionNote);
         var lyrics = new List<LyricEvent> { new(LyricSymbolFlags.NonPitched, "Perc", phraseTime, tickOffset) };
@@ -1420,6 +1593,99 @@ public sealed class PartyVocalsCoordinatorEngineTests
     }
 
     [Test]
+    public void Bot_StaysOnItsHarmonyThroughCarriedOnlyPhrase()
+    {
+        var (parts, sustain) = CreateCarriedHarmony();
+        var engine = new PartyVocalsCoordinatorEngine(parts[0].CloneAsInstrumentDifficulty(),
+            parts, CreateSyncTrack(), EngineParams, isBot: true, micCount: 2);
+        VocalNote? target = null;
+        engine.SubEngines[1].OnTargetNoteChanged += note => target = note;
+
+        for (int frame = 1; frame <= 108; frame++)
+        {
+            target = null;
+            engine.Update(frame / ApproximateVocalFps);
+        }
+
+        Assert.That(target, Is.SameAs(sustain));
+    }
+
+    [TestCase(67f)]
+    [TestCase(-1f)]
+    public void Scoring_CarriedHarmonyCountsOnlyTicksInsideTheNextPhrase(float pitch)
+    {
+        var (parts, _) = CreateCarriedHarmony(pitch);
+        var engine = CreateCoordinator(parts, micCount: 1);
+        PartyPartResult? result = null;
+        engine.OnPartyVocalsPhrase += (grade, results, isLast) =>
+        {
+            if (isLast)
+                result = results.SingleOrDefault(part => part.PartIndex == 1);
+        };
+
+        // Sing only in the gap after the first phrase. The next phrase starts at 1.5s.
+        for (int frame = 1; frame <= 165; frame++)
+        {
+            double time = frame / ApproximateVocalFps;
+            if (frame > 61 && frame < 90)
+            {
+                var input = new GameInput(time, PartyVocalsInput.Pack(0, VocalsAction.Pitch), 67f);
+                engine.QueueInput(ref input);
+            }
+            engine.Update(time);
+            if (frame == 108)
+            {
+                // HARM1 has 480 ticks and HARM2 carries 720 ticks into this phrase.
+                Assert.That(engine.PhraseTicksTotal, Is.EqualTo(1200u));
+            }
+        }
+
+        Assert.That(result?.PartIndex, Is.EqualTo(1));
+        Assert.That(result?.Meter, Is.Zero);
+    }
+
+    [Test]
+    public void Scoring_CarriedOnlyMasterPhraseAwardsPointsAndCombo()
+    {
+        var (parts, _) = CreateCarriedHarmony();
+        parts[0].NotePhrases.RemoveAt(1);
+        var master = PartyVocalsCoordinatorEngine.BuildMergedTrack(parts, parts[0].CloneAsInstrumentDifficulty());
+        var engine = new PartyVocalsCoordinatorEngine(master, parts, CreateSyncTrack(),
+            EngineParams, isBot: false, micCount: 1);
+        var grades = new List<PhraseGrade>();
+        engine.OnPartyVocalsPhrase += (grade, _, _) => grades.Add(grade);
+
+        for (int frame = 1; frame <= 165; frame++)
+        {
+            double time = frame / ApproximateVocalFps;
+            var input = new GameInput(time, PartyVocalsInput.Pack(0, VocalsAction.Pitch),
+                frame <= 30 ? 60f : 67f);
+            engine.QueueInput(ref input);
+            engine.Update(time);
+        }
+
+        Assert.That(grades, Is.EqualTo(new[] { PhraseGrade.DoubleAwesome, PhraseGrade.Awesome }));
+        Assert.That(engine.BaseStats.Combo, Is.EqualTo(2));
+        Assert.That(engine.BaseStats.NoteScore, Is.EqualTo(2 * EngineParams.PointsPerPhrase));
+        Assert.That(engine.BaseNoteScore, Is.EqualTo(2 * EngineParams.PointsPerPhrase));
+    }
+
+    private static (List<VocalsPart> Parts, VocalNote Sustain) CreateCarriedHarmony(float pitch = 67f)
+    {
+        var parts = new List<VocalsPart> { CreateVocalsPart(true), CreateVocalsPart(true) };
+        AddPhrase(parts[0], 0, 960, 60);
+        AddPhrase(parts[0], 1440, 960, 60);
+
+        var sourcePhrase = new VocalNote(NoteFlags.None, false, 0, 1, 0, 960);
+        var sustain = new VocalNote(pitch, 1, VocalNoteType.Lyric, 0.5, 1.75, 480, 1680);
+        sourcePhrase.AddChildNote(sustain);
+        parts[1].NotePhrases.Add(new VocalsPhrase(0, 1, 0, 960, sourcePhrase, new()));
+        var carriedPhrase = new VocalNote(NoteFlags.None, false, 1.5, 1, 1440, 960);
+        parts[1].NotePhrases.Add(new VocalsPhrase(1.5, 1, 1440, 960, carriedPhrase, new()));
+        return (parts, sustain);
+    }
+
+    [Test]
     public void Bot_ThreeMicsThreeHarms_EachBotHitsItsPart()
     {
         // Regression guard: bot Party Vocals builds one sub-engine per HARM part
@@ -1443,7 +1709,12 @@ public sealed class PartyVocalsCoordinatorEngineTests
             primaryChart, parts, CreateSyncTrack(), EngineParams, isBot: true, micCount: 3);
 
         var grades = new List<PhraseGrade>();
-        engine.OnPartyVocalsPhrase += (grade, meters, isLast) => grades.Add(grade);
+        engine.OnPartyVocalsPhrase += (grade, meters, isLast) =>
+        {
+            grades.Add(grade);
+            Assert.That(meters.Count, Is.EqualTo(3));
+            Assert.That(meters.Select(part => part.Meter), Is.All.GreaterThanOrEqualTo(AwesomeThreshold));
+        };
 
         // Drive the bots through the phrase at ~60fps; bots self-generate pitch, so
         // we deliberately do NOT call SetMicPitch.
@@ -1452,8 +1723,8 @@ public sealed class PartyVocalsCoordinatorEngineTests
             engine.Update((f + 1) / ApproximateVocalFps);
 
         Assert.AreEqual(1, grades.Count, "Bot phrase should be graded once");
-        Assert.AreNotEqual(PhraseGrade.Miss, grades[0],
-            "Bots should hit their assigned parts, not miss");
+        Assert.That(grades[0], Is.EqualTo(PhraseGrade.TripleAwesome),
+            "Each bot must fill a different part, not just produce any successful grade.");
         Assert.Greater(((VocalsStats)engine.BaseStats).TicksHit, 0u,
             "Bot hits should accumulate TicksHit");
     }

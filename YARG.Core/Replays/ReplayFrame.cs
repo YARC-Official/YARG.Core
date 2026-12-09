@@ -21,14 +21,24 @@ namespace YARG.Core.Replays
         public readonly BaseStats            Stats;
         public readonly GameInput[]          Inputs;
 
+        internal VocalSessionDefinition? RecordedVocalSession { get; }
+
         public int InputCount => Inputs.Length;
 
         public ReplayFrame(YargProfile profile, BaseEngineParameters param, BaseStats stats, GameInput[] inputs)
+            : this(profile, param, stats, inputs, null)
+        {
+        }
+
+        internal ReplayFrame(YargProfile profile, BaseEngineParameters param, BaseStats stats, GameInput[] inputs,
+            VocalSessionDefinition? recordedVocalSession)
         {
             Profile = profile;
             Stats = stats;
             EngineParameters = param;
             Inputs = inputs;
+            RecordedVocalSession = recordedVocalSession;
+            ValidateVocalInputs();
         }
 
         public ReplayFrame(ref FixedArrayStream stream, int version)
@@ -38,7 +48,7 @@ namespace YARG.Core.Replays
                 throw new Exception("RPFM tag not found");
             }
 
-            Profile = new YargProfile(ref stream);
+            Profile = new YargProfile(ref stream, version);
             switch (Profile.GameMode)
             {
                 case GameMode.FiveFretGuitar:
@@ -53,7 +63,13 @@ namespace YARG.Core.Replays
                     Stats = new DrumsStats(ref stream, version);
                     break;
                 case GameMode.Vocals:
-                    EngineParameters = new VocalsEngineParameters(ref stream, version);
+                case GameMode.PartyVocals:
+                    var parameters = new VocalsEngineParameters(ref stream, version);
+                    EngineParameters = parameters;
+                    if (version >= ReplayIO.VOCAL_SESSION_VERSION)
+                    {
+                        RecordedVocalSession = VocalSessionRecordingSettings.ReadSession(ref stream, Profile, parameters);
+                    }
                     Stats = new VocalsStats(ref stream, version);
                     break;
                 case GameMode.ProKeys:
@@ -74,13 +90,61 @@ namespace YARG.Core.Replays
 
                 Inputs[i] = new GameInput(time, action, value);
             }
+            ValidateVocalInputs();
+        }
+
+        private void ValidateVocalInputs()
+        {
+            int count;
+            if (RecordedVocalSession != null)
+            {
+                if (RecordedVocalSession.Recording.InputValidation == VocalInputValidation.Legacy)
+                {
+                    return;
+                }
+                count = RecordedVocalSession.MicCount;
+            }
+            else if (Profile.GameMode == GameMode.PartyVocals)
+            {
+                if (Profile.CurrentInstrument != Instrument.PartyVocals || EngineParameters is not VocalsEngineParameters parameters)
+                {
+                    throw new InvalidDataException("Invalid Party Vocals replay configuration.");
+                }
+                count = parameters.PartyVocalsMicCount;
+            }
+            else
+            {
+                return;
+            }
+
+            foreach (var input in Inputs)
+            {
+                int mic = PartyVocalsInput.UnpackMic(input.Action);
+                var action = PartyVocalsInput.UnpackAction(input.Action);
+                if (mic < 0 || mic >= count || action > VocalsAction.StarPower)
+                {
+                    throw new InvalidDataException("Vocal replay input is outside the recorded session.");
+                }
+            }
         }
 
         public void Serialize(BinaryWriter writer)
         {
+            var session = RecordedVocalSession;
+            if (Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals || session != null)
+            {
+                if (session == null || EngineParameters is not VocalsEngineParameters parameters)
+                {
+                    throw new InvalidDataException("Use VocalReplayFrameWriter to record a resolved vocal session.");
+                }
+                session.Recording.Validate(session.EffectiveSelection, Profile, parameters);
+                ValidateVocalInputs();
+            }
+
             FRAME_TAG.Serialize(writer);
             Profile.Serialize(writer);
             EngineParameters.Serialize(writer);
+            session?.Recording.Serialize(writer, session.EffectiveSelection);
             Stats.Serialize(writer);
 
             writer.Write(InputCount);

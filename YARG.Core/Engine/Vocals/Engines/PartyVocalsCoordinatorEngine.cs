@@ -76,6 +76,8 @@ namespace YARG.Core.Engine.Vocals.Engines
         private readonly int _micCount;
         private readonly VocalsPart[] _allParts;
         private readonly bool[] _partHasContent;
+        private readonly uint[,] _partPhraseVocalTicks;
+        private readonly uint[] _masterPhraseVocalTicks;
         private readonly double[] _canonicalMeters;
         private readonly uint[] _phraseTicksTotalPerPart;
         private readonly double[,] _micPartHits;
@@ -105,7 +107,7 @@ namespace YARG.Core.Engine.Vocals.Engines
         // Broadcast anti-stacking bookkeeping (per phrase). For each part we
         // track the MERGED covered tick spans of every all-talkie broadcast it
         // received: when mic i vouches part j, the tick span it just sang
-        // ([LastCreditSpanStartTick, CurrentTick)) is unioned into
+        // (clipped to the current scoring phrase) is unioned into
         // _partCoveredSpans[j]. A part's broadcast credit is capped at the
         // union's total size — the TEMPORAL UNION of all mics' covered spans —
         // so overlapping talkie coverage counts once (two mics stacking the
@@ -116,6 +118,7 @@ namespace YARG.Core.Engine.Vocals.Engines
         // the union size.
         private readonly List<(uint Start, uint End)>[] _partCoveredSpans;
         private readonly double[] _broadcastDirectTicks;
+        private readonly SharedVocalDirectCredit[]? _sharedDirectCredit;
 
         // Per-mic bitmask of parts each mic hit at ANY point during the current visual frame.
         // OR-accumulated across ticks and reset per frame (ResetMicSangFlags), mirroring
@@ -123,6 +126,9 @@ namespace YARG.Core.Engine.Vocals.Engines
         // trail's on-note gate sees a stable per-frame signal instead of the single-tick
         // transient above (which is 0 on most ticks and killed the trail).
         private readonly uint[] _micHittingPartsThisFrame;
+        private readonly int[] _micDisplayParts;
+        private readonly VocalNote?[,] _micMatchedNotesThisFrame;
+        private bool _micDisplayPartsDirty = true;
 
         // Unified per-mic "sang this tick" flag - source of truth for needle visibility
         private readonly bool[] _micSangThisTick;
@@ -139,9 +145,6 @@ namespace YARG.Core.Engine.Vocals.Engines
         // Sub-engines (one per mic, composition)
         private readonly YargFreeVocalsEngine[] _subEngines;
 
-        // Per-phrase tracking for the coordinator's own phrase-end logic
-        private uint? _coordinatorPhraseTicksTotal;
-
         // Percussion notes this coordinator has already scored or missed. Tracked locally
         // instead of via VocalNote.WasHit/WasMissed: the note objects are shared with the
         // sub-engines and other players' engines, so setting hit/miss state on them leaks
@@ -157,14 +160,29 @@ namespace YARG.Core.Engine.Vocals.Engines
             VocalsEngineParameters engineParameters,
             bool isBot,
             int micCount,
-            int botPartIndex = 0)
+            int botPartIndex = 0,
+            bool useSharedDirectCredit = false)
             : base(noteTrack, syncTrack, engineParameters, isBot)
         {
+            SchedulePhraseEnds = useSharedDirectCredit;
             int partCount = allParts.Count;
 
             _micCount = micCount;
             _allParts = allParts.ToArray();
             _partHasContent = new bool[partCount];
+            _partPhraseVocalTicks = new uint[partCount, Notes.Count];
+            _masterPhraseVocalTicks = new uint[Notes.Count];
+            for (int i = 0; i < Notes.Count; i++)
+            {
+                for (int j = 0; j < partCount; j++)
+                {
+                    uint ticks = GetTicksInPhraseForPart(_allParts[j], Notes[i]);
+                    _partPhraseVocalTicks[j, i] = ticks;
+                    _masterPhraseVocalTicks[i] += ticks;
+                }
+            }
+            (BaseScore, BaseNoteScore) = CalculateVocalChartScores(i => _masterPhraseVocalTicks[i] > 0u);
+            PopulateStarScoreThresholds();
             _canonicalMeters = new double[partCount];
             _phraseTicksTotalPerPart = new uint[partCount];
             _micPartHits = new double[micCount, partCount];
@@ -175,14 +193,21 @@ namespace YARG.Core.Engine.Vocals.Engines
             _micCurrentlyHittingPitchedParts = new uint[micCount];
             _micMatchedAllTalkie = new bool[micCount];
             _partCoveredSpans = new List<(uint Start, uint End)>[partCount];
+            _sharedDirectCredit = useSharedDirectCredit ? new SharedVocalDirectCredit[partCount] : null;
             for (int j = 0; j < partCount; j++)
             {
                 // Allocated once; ResetPhraseState clears (not reallocates) the
                 // contents each phrase, and per-event merging is O(1) amortized.
                 _partCoveredSpans[j] = new List<(uint Start, uint End)>(4);
+                if (_sharedDirectCredit is not null)
+                {
+                    _sharedDirectCredit[j] = new SharedVocalDirectCredit();
+                }
             }
             _broadcastDirectTicks = new double[partCount];
             _micHittingPartsThisFrame = new uint[micCount];
+            _micDisplayParts = new int[micCount];
+            _micMatchedNotesThisFrame = new VocalNote?[micCount, partCount];
             _micSangThisTick = new bool[micCount];
 
             _harmDirectTicks = new double[partCount];
@@ -220,7 +245,13 @@ namespace YARG.Core.Engine.Vocals.Engines
                     engineParameters,
                     isBot,
                     botPartIndex: i,
-                    isSubEngine: true);
+                    isSubEngine: true,
+                    schedulePhraseEnds: useSharedDirectCredit);
+                int mic = i;
+                _subEngines[i].OnSing += singing =>
+                {
+                    _micSangThisTick[mic] |= singing;
+                };
             }
 
             for (int j = 0; j < partCount; j++)
@@ -238,7 +269,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             _subEngines[0].OnSing += singing => OnSing?.Invoke(singing);
             _subEngines[0].OnHit += hit => OnHit?.Invoke(hit);
 
-            GetWaitCountdowns(PartyVocalsCountdownNotes.ExcludingPercussion(allParts.ToList()));
+            WaitCountdowns = VocalsCountdownNotes.BuildFromParts(allParts, SyncTrack, Codas);
         }
 
         public override void Reset(bool keepCurrentButtons = false)
@@ -273,11 +304,8 @@ namespace YARG.Core.Engine.Vocals.Engines
         /// parts satisfied by the same pitch), the lowest index wins — the sub-engine iterates
         /// parts in ascending order and keeps the first best-percent match.
         ///
-        /// When multi-mic support is added, the coordinator will disambiguate across mics:
-        /// e.g., if mic 0 and mic 1 both match HARM1+HARM2 at the same pitch, mic 0 claims
-        /// HARM1 (lower index) and mic 1 claims HARM2. This property would then return mic 0's
-        /// resolved part. The disambiguation strategy is a coordinator responsibility, not the
-        /// sub-engine's.
+        /// Per-mic trails use <see cref="GetMicDisplayPart"/> for joint distinct-color
+        /// selection; this legacy primary-target property retains its original meaning.
         /// </summary>
         public int DisplayedHarmonyIndex => _micCount > 0 ? _subEngines[0].CurrentTargetHarmonyIndex : 0;
 
@@ -295,14 +323,13 @@ namespace YARG.Core.Engine.Vocals.Engines
 
         // True if the part has a (non-percussion) note in the NEXT master phrase. Used by
         // the HUD count-in drain so a meter can warn the player a phrase before their line
-        // returns. Computed on demand (the next phrase hasn't started, so the per-tick
-        // _phraseTicksTotalPerPart array doesn't cover it).
+        // returns.
         public bool PartInNextPhrase(int partIndex)
         {
             if (partIndex < 0 || partIndex >= _allParts.Length) return false;
             int next = NoteIndex + 1;
             if (next < 0 || next >= Notes.Count) return false;
-            return GetTicksInPhraseForPart(_allParts[partIndex], Notes[next]) > 0u;
+            return _partPhraseVocalTicks[partIndex, next] > 0u;
         }
 
         // Progress 0..1 through the CURRENT phrase's tick span. Drives the count-in drain.
@@ -346,10 +373,36 @@ namespace YARG.Core.Engine.Vocals.Engines
             return _micHittingPartsThisFrame[micIndex];
         }
 
+        /// <summary>
+        /// The jointly selected trail part for this frame, or -1 for an invalid or nonmatching
+        /// microphone. Resolves every microphone together, independent of caller query order.
+        /// This is visual feedback only and does not attribute scoring contributions.
+        /// </summary>
+        public int GetMicDisplayPart(int micIndex)
+        {
+            if (micIndex < 0 || micIndex >= _micCount) return -1;
+            if (_micDisplayPartsDirty)
+            {
+                PartyVocalsDisplayPartResolver.Resolve(_micHittingPartsThisFrame, _micDisplayParts);
+                _micDisplayPartsDirty = false;
+            }
+            return _micDisplayParts[micIndex];
+        }
+
+        /// <summary>
+        /// The last matched note in this frame for the jointly selected display part.
+        /// Retains that match across later ticks with no singing sample, just like the frame mask.
+        /// </summary>
+        public VocalNote? GetMicDisplayNote(int micIndex)
+        {
+            int part = GetMicDisplayPart(micIndex);
+            return part < 0 ? null : _micMatchedNotesThisFrame[micIndex, part];
+        }
+
         public float GetMicPitch(int micIndex)
         {
             if (micIndex < 0 || micIndex >= _micCount) return 0f;
-            return _subEngines[micIndex].GetCurrentPitch();
+            return _subEngines[micIndex].PitchSang;
         }
 
         public void ResetMicSangFlags()
@@ -358,6 +411,8 @@ namespace YARG.Core.Engine.Vocals.Engines
             // frame's ticks and consumed by the visual layer after Update.
             Array.Clear(_micSangThisTick, 0, _micSangThisTick.Length);
             Array.Clear(_micHittingPartsThisFrame, 0, _micHittingPartsThisFrame.Length);
+            Array.Clear(_micMatchedNotesThisFrame, 0, _micMatchedNotesThisFrame.Length);
+            _micDisplayPartsDirty = true;
         }
         public bool DidMicSingThisTick(int mic) =>
             mic >= 0 && mic < _micCount && _micSangThisTick[mic];
@@ -368,19 +423,14 @@ namespace YARG.Core.Engine.Vocals.Engines
         {
             int mic = PartyVocalsInput.UnpackMic(gameInput.Action);
             var action = PartyVocalsInput.UnpackAction(gameInput.Action);
+            // Apply the existing silent-drop convention to every packed action,
+            // including percussion and shared star-power buttons.
+            if (mic < 0 || mic >= _micCount) return;
 
             switch (action)
             {
                 case VocalsAction.Pitch:
-                    // Guarded sub-engine call — mirrors the silent-default pattern of
-                    // GetMicPitch/GetMicHittingParts (a malformed/replayed mic index is
-                    // dropped, not thrown). Do NOT call the coordinator's own
-                    // SetMicPitch(int,float) here: it throws on out-of-range.
-                    if (mic >= 0 && mic < _micCount)
-                    {
-                        _subEngines[mic].SetMicPitch(gameInput.Axis);
-                        _micSangThisTick[mic] = true; // unified needle sang-state (see below)
-                    }
+                    _subEngines[mic].SetMicPitch(gameInput.Axis);
                     break;
                 case VocalsAction.Hit when gameInput.Button:
                     HasHit = true; // coordinator-level; percussion scored here (standalone fix)
@@ -460,12 +510,19 @@ namespace YARG.Core.Engine.Vocals.Engines
 
                 // Read the sub-engine's per-mic hitting-parts bitmask (single-tick),
                 // plus which of those matches were pitched (note-kind per matched part).
-                _micCurrentlyHittingParts[i] = _subEngines[i].GetMicHittingParts();
-                _micCurrentlyHittingPitchedParts[i] = _subEngines[i].GetMicHittingPitchedParts();
+                _micCurrentlyHittingParts[i] = _subEngines[i].SingleMicHittingParts;
+                _micCurrentlyHittingPitchedParts[i] = _subEngines[i].SingleMicHittingPitchedParts;
+                for (int part = 0; part < _allParts.Length; part++)
+                {
+                    if ((_micCurrentlyHittingParts[i] & (1u << part)) != 0)
+                        _micMatchedNotesThisFrame[i, part] = _subEngines[i].GetMatchedNote(part);
+                }
 
                 // OR-accumulate into the per-frame signal the visual layer reads, so a hit
                 // on any tick this frame keeps the trail's on-note gate satisfied.
-                _micHittingPartsThisFrame[i] |= _micCurrentlyHittingParts[i];
+                uint frameMask = _micHittingPartsThisFrame[i] | _micCurrentlyHittingParts[i];
+                if (frameMask != _micHittingPartsThisFrame[i]) _micDisplayPartsDirty = true;
+                _micHittingPartsThisFrame[i] = frameMask;
             }
 
             var phrase = Notes[NoteIndex];
@@ -473,18 +530,16 @@ namespace YARG.Core.Engine.Vocals.Engines
             // Populate per-part tick totals for the current phrase. The coordinator's
             // phrase total sums across ALL harmony parts — not just Parts[0]/HARM1 — so
             // phrases that only have HARM2/HARM3 notes are not treated as empty.
-            uint allPartsTotal = 0;
             for (int j = 0; j < _allParts.Length; j++)
             {
-                _phraseTicksTotalPerPart[j] = GetTicksInPhraseForPart(_allParts[j]);
-                allPartsTotal += _phraseTicksTotalPerPart[j];
+                _phraseTicksTotalPerPart[j] = _partPhraseVocalTicks[j, NoteIndex];
             }
 
-            _coordinatorPhraseTicksTotal ??= allPartsTotal;
-            PhraseTicksTotal ??= _coordinatorPhraseTicksTotal;
+            uint phraseTicksTotal = _masterPhraseVocalTicks[NoteIndex];
+            PhraseTicksTotal ??= phraseTicksTotal;
 
             // Run the coordinator's per-tick ambiguity classifier
-            AccumulateAmbiguityScoring();
+            AccumulateAmbiguityScoring(Math.Min(CurrentTick, phrase.TickEnd));
 
             // Speculative refresh on the 100ms throttle for live HUD
             if (CurrentTime - _lastMeterRefreshTime >= METER_UPDATE_INTERVAL_SECONDS)
@@ -494,15 +549,13 @@ namespace YARG.Core.Engine.Vocals.Engines
             }
 
             // Check for end of phrase
-            if (CurrentTick > phrase.TickEnd)
+            if (HasPhraseEnded(phrase))
             {
-                bool hasNotes = _coordinatorPhraseTicksTotal.Value != 0;
                 bool isLastPhrase = NoteIndex == Notes.Count - 1;
-                uint phraseTicksTotal = _coordinatorPhraseTicksTotal.Value;
 
                 if (phraseTicksTotal == 0)
                 {
-                    HitNote(phrase);
+                    HitNote(phrase, phraseTicksTotal);
                     // Fire OnPhraseHit so _phrasePercents stays aligned with
                     // _phraseGrades/_phrasePartResults (populated by the
                     // OnPartyVocalsPhrase handler below).
@@ -601,7 +654,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             if (hit)
             {
                 EngineStats.TicksHit += phraseTicksTotal;
-                HitNote(phrase);
+                HitNote(phrase, phraseTicksTotal);
             }
             else
             {
@@ -619,7 +672,6 @@ namespace YARG.Core.Engine.Vocals.Engines
         {
             PhraseTicksHit = 0;
             PhraseTicksTotal = null;
-            _coordinatorPhraseTicksTotal = null;
 
             Array.Clear(_micPartHits, 0, _micPartHits.Length);
             Array.Clear(_lastWindowSnapshot, 0, _lastWindowSnapshot.Length);
@@ -638,10 +690,19 @@ namespace YARG.Core.Engine.Vocals.Engines
             {
                 spans.Clear();
             }
+            if (_sharedDirectCredit is not null)
+            {
+                foreach (var coverage in _sharedDirectCredit)
+                {
+                    coverage.Clear();
+                }
+            }
             Array.Clear(_broadcastDirectTicks, 0, _broadcastDirectTicks.Length);
             Array.Clear(_micHittingPartsThisFrame, 0, _micHittingPartsThisFrame.Length);
             Array.Clear(_micSangThisTick, 0, _micSangThisTick.Length);
+            Array.Clear(_micMatchedNotesThisFrame, 0, _micMatchedNotesThisFrame.Length);
 
+            _micDisplayPartsDirty = true;
             _lastMeterRefreshTime = CurrentTime;
         }
 
@@ -649,7 +710,7 @@ namespace YARG.Core.Engine.Vocals.Engines
 
         #region Ambiguity Scoring
 
-        private void AccumulateAmbiguityScoring()
+        private void AccumulateAmbiguityScoring(uint coverageEnd)
         {
             int partCount = _phraseTicksTotalPerPart.Length;
 
@@ -675,11 +736,10 @@ namespace YARG.Core.Engine.Vocals.Engines
                 _micMatchedAllTalkie[i] = mask != 0u && (rawPitchedMask & mask) == 0u;
             }
 
-            // Direct credit: binary across mics. All-talkie matched sets BROADCAST
-            // here instead of entering the conserved buckets: every matched part is
-            // credited the mic's own per-part delta for it (capped by that part's own
-            // phrase total in the allocator), so overlapping talkie lines all complete.
-            // Pitched/mixed sets keep the prior routing unchanged.
+            // All-talkie matches contribute directly to every matched part. Pitched
+            // matches contribute directly when unambiguous; other matches go to buckets.
+            uint earliestCreditTick = _sharedDirectCredit is null ? 0u :
+                SyncTrack.TimeToTick(CurrentTime - 1.0 / EngineParameters.ApproximateVocalFps);
             for (int j = 0; j < partCount; j++)
             {
                 double maxDelta = 0;
@@ -690,13 +750,26 @@ namespace YARG.Core.Engine.Vocals.Engines
                     if ((m & (1u << j)) == 0u)
                         continue;
 
+                    if (_sharedDirectCredit is not null)
+                    {
+                        if (_micMatchedAllTalkie[i] || PopCount(m) == 1)
+                        {
+                            var subEngine = _subEngines[i];
+                            _harmDirectTicks[j] += _sharedDirectCredit[j].Credit(subEngine.LastCreditSpanStartTick,
+                                coverageEnd, subEngine.LastTickPartDeltas[j], _micMatchedAllTalkie[i], earliestCreditTick);
+                        }
+                        continue;
+                    }
+
+                    // Historical recordings added the best delta of each engine update,
+                    // even when successive microphone updates covered the same ticks.
                     if (_micMatchedAllTalkie[i])
                     {
                         // Broadcast: this part takes this mic's per-part delta for it,
                         // and the tick span the mic just sang joins the part's
                         // temporal-union coverage (the budget below).
                         double d = _subEngines[i].LastTickPartDeltas[j];
-                        RecordCoveredSpan(j, _subEngines[i].LastCreditSpanStartTick, CurrentTick);
+                        RecordCoveredSpan(j, _subEngines[i].LastCreditSpanStartTick, coverageEnd);
                         if (d > maxBroadcast) maxBroadcast = d;
                     }
                     else if (PopCount(m) == 1)
@@ -704,6 +777,11 @@ namespace YARG.Core.Engine.Vocals.Engines
                         if (_lastTickMicDeltas[i] > maxDelta) maxDelta = _lastTickMicDeltas[i];
                     }
                     // else: pitched/mixed ambiguous set → conserved bucket only
+                }
+
+                if (_sharedDirectCredit is not null)
+                {
+                    continue;
                 }
 
                 // Broadcast budget = TEMPORAL UNION of every mic's covered ticks
@@ -910,12 +988,8 @@ namespace YARG.Core.Engine.Vocals.Engines
 
         #region Helpers
 
-        private uint GetTicksInPhraseForPart(VocalsPart part) =>
-            GetTicksInPhraseForPart(part, Notes[NoteIndex]);
-
         private uint GetTicksInPhraseForPart(VocalsPart part, VocalNote masterPhrase)
         {
-            uint masterStart = masterPhrase.Tick;
             uint masterEnd = masterPhrase.TickEnd;
 
             uint totalTime = 0;
@@ -923,12 +997,12 @@ namespace YARG.Core.Engine.Vocals.Engines
             {
                 var phraseNote = partPhrase.PhraseParentNote;
                 if (phraseNote.Tick >= masterEnd) break;
-                if (phraseNote.TickEnd <= masterStart) continue;
-
                 foreach (var noteInPhrase in phraseNote.ChildNotes)
                 {
+                    if (noteInPhrase.Tick >= masterEnd) break;
                     if (noteInPhrase.IsPercussion) continue;
-                    totalTime += phraseNote.GetTicksForNote(noteInPhrase);
+                    // A note can outlast its parent phrase. Count its overlap with the master.
+                    totalTime += masterPhrase.GetTicksForNote(noteInPhrase);
                 }
             }
             return totalTime;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -69,6 +69,8 @@ namespace YARG.Core.Audio
 
         private bool _disposed;
 
+        public virtual bool IsConnected => !_disposed;
+
         public readonly string DisplayName;
         public bool IsMonitoring;
         public bool IsRecordingOutput;
@@ -106,6 +108,10 @@ namespace YARG.Core.Audio
         public abstract void SetReverbLevel(float wet);
 
         public abstract MicBufferInfo? GetBufferInfo();
+
+        public abstract MicId Id { get; }
+
+        public virtual bool MatchesInputDevice(InputDeviceInfo input) => Id == input.Id;
 
         /// <summary>
         /// Converts this microphone into its serialized form.

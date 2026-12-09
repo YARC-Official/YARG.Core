@@ -5,6 +5,7 @@ using YARG.Core.Engine;
 using YARG.Core.Engine.Guitar;
 using YARG.Core.Engine.Guitar.Engines;
 using YARG.Core.Input;
+using static YARG.Core.UnitTests.Engine.SixFretTestHelpers;
 
 namespace YARG.Core.UnitTests.Engine;
 
@@ -643,20 +644,6 @@ public class SixFretGuitarEngineTests : EngineTester
 
     #region Test helpers
 
-    /// <summary>
-    /// Converts fret buttons into an int button mask.
-    /// </summary>
-    private static int Mask(params GuitarAction[] frets)
-    {
-        var mask = 0;
-        foreach (var fret in frets)
-        {
-            mask |= 1 << (int) fret;
-        }
-
-        return mask;
-    }
-
     private static TestSixFretGuitarEngine CreateSixFretEngine()
     {
         var firstNote = CreateSixFretNote(SixFretGuitarFret.Black1, GuitarNoteType.Strum);
@@ -705,22 +692,6 @@ public class SixFretGuitarEngineTests : EngineTester
             parent.AddChildNote(child);
         }
         return parent;
-    }
-
-    private static void LinkNotes(params GuitarNote[] notes)
-    {
-        for (int i = 0; i < notes.Length; i++)
-        {
-            if (i > 0)
-            {
-                notes[i].PreviousNote = notes[i - 1];
-            }
-
-            if (i < notes.Length - 1)
-            {
-                notes[i].NextNote = notes[i + 1];
-            }
-        }
     }
 
     private static SyncTrack CreateSyncTrack()

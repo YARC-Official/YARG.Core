@@ -344,34 +344,31 @@ namespace YARG.Core.Engine
                 Engine.PlayerHasFailed();
                 InvokeHappinessNearFail();
             }
-            private void OnNoteHit(int index, TNoteType note)
+
+            private void ApplyNoteHappiness(TNoteType note, bool isHit)
             {
-                // Ignore any notes that have not been fully hit yet on the assumption that a call
-                // where the note group was fully hit will eventually come if they are all hit
-                if (!note.WasFullyHit())
+                float delta;
+                if (isHit)
                 {
-                    return;
+                    delta = HAPPINESS_PER_NOTE_HIT * RockMeterPreset.HitRecoveryMultiplier;
+                    if (EngineManager.IsAnyStarpowerActive)
+                    {
+                        delta *= RockMeterPreset.StarPowerEffectMultiplier;
+                    }
+                }
+                else
+                {
+                    delta = -HAPPINESS_PER_NOTE_MISS * RockMeterPreset.MissDamageMultiplier;
                 }
 
-                float delta = HAPPINESS_PER_NOTE_HIT * RockMeterPreset.HitRecoveryMultiplier;
-                if (EngineManager.IsAnyStarpowerActive)
-                {
-                    delta *= RockMeterPreset.StarPowerEffectMultiplier;
-                }
-
+                // Weight each note by chord size on drums/keys; guitar counts a chord as 1 note.
+                delta /= Engine.GetNumberOfNotes(note.ParentOrSelf);
                 AddHappiness(delta);
             }
 
-            private void OnNoteMissed(int index, TNoteType note)
-            {
-                if (!note.WasFullyMissed())
-                {
-                    return;
-                }
+            private void OnNoteHit(int index, TNoteType note) => ApplyNoteHappiness(note, isHit: true);
 
-                float delta = -1 * HAPPINESS_PER_NOTE_MISS * RockMeterPreset.MissDamageMultiplier;
-                AddHappiness(delta);
-            }
+            private void OnNoteMissed(int index, TNoteType note) => ApplyNoteHappiness(note, isHit: false);
 
             private void OnOverstrum()
             {
