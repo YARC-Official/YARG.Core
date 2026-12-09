@@ -23,8 +23,8 @@ namespace YARG.Core.Chart
         public List<LightingEvent> LightingEvents { get; } = new();
         public List<StageEffectEvent> StageEvents { get; } = new();
         public List<PerformerEvent> PerformerEvents { get; } = new();
-        public List<List<LipsyncEvent>> LipsyncEventsByPart { get; } = new();
-        public Performer[] SingerPreference { get; private set; } = Array.Empty<Performer>();
+        public List<LipsyncEvent>?[] LipsyncEventsByPart { get; } = new List<LipsyncEvent>?[MiloLipsync.LIPSYNC_PART_COUNT];
+        public Performer[] SingerPreference { get; private set; } = Array.Empty<Performer>(); // Set later if nothing from the milo, so it can be empty here.
         public MiloAnimation.MiloAnimationGenre AnimationGenre { get; private set; } = MiloAnimation.MiloAnimationGenre.None;
 
         private List<MiloAnimationEvent> _rawEvents = new();
@@ -33,7 +33,7 @@ namespace YARG.Core.Chart
         private readonly SongEntry _song;
 
         private int                          _rawEventIndex;
-        private List<MiloLipsync.VisemeData>[] _lipsyncData = Array.Empty<List<MiloLipsync.VisemeData>>();
+        private List<MiloLipsync.VisemeData>?[] _lipsyncData = new List<MiloLipsync.VisemeData>?[MiloLipsync.LIPSYNC_PART_COUNT];
 
         public MiloVenue(SongChart chart, SongEntry song)
         {
@@ -122,7 +122,7 @@ namespace YARG.Core.Chart
             HandleLipsync();
             foreach (var harmonyLipsync in LipsyncEventsByPart)
             {
-                harmonyLipsync.Sort((a, b) => a.Time.CompareTo(b.Time));
+                harmonyLipsync?.Sort((a, b) => a.Time.CompareTo(b.Time));
             }
         }
 
@@ -298,6 +298,10 @@ namespace YARG.Core.Chart
             for (int i = 0; i < _lipsyncData.Length; i++)
             {
                 var lipsyncData = _lipsyncData[i];
+                if (lipsyncData is null)
+                {
+                    continue;
+                }
                 var events = new List<LipsyncEvent>();
                 foreach (var viseme in lipsyncData)
                 {
@@ -311,7 +315,7 @@ namespace YARG.Core.Chart
                             _chart.SyncTrack.TimeToTick(time)));
                     }
                 }
-                LipsyncEventsByPart.Add(events);
+                LipsyncEventsByPart[i] = events;
             }
         }
 
@@ -327,6 +331,11 @@ namespace YARG.Core.Chart
             };
             foreach (var partData in _lipsyncData)
             {
+                if (partData is null)
+                {
+                    continue;
+                }
+
                 foreach (var frame in partData)
                 {
                     if (frame.Viseme is not (Visemes.bass_singalong or Visemes.drum_singalong
