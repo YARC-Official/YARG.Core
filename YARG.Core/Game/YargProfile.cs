@@ -54,6 +54,7 @@ namespace YARG.Core.Game
         /// can still use their own overshell, but their input never reaches the other menus.
         /// </summary>
         public bool CanControlMenus;
+        public bool CanControlOvershell;
 
         public bool RangeEnabled;
 
@@ -220,6 +221,7 @@ namespace YARG.Core.Game
             HighwayLength = 1;
             LeftyFlip = false;
             CanControlMenus = true;
+            CanControlOvershell = true;
             RangeEnabled = true;
             FourLaneDrumsHighwayOrderingLength = 4;
             FourLaneDrumsHighwayOrdering = DEFAULT_FOUR_LANE_ORDERING;
