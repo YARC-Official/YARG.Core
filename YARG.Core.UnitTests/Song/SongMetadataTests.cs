@@ -126,16 +126,71 @@ public class SongMetadataTests
         Assert.That(metadata.Preview, Is.EqualTo((1250L, 2500L)));
     }
 
+    [TestCase("-1", "-1", 30000L, 60000L)]
+    [TestCase("-1", "0", 30000L, 60000L)]
+    [TestCase("0", "45000", 0L, 45000L)]
+    public void FillFromIni_UsesPreviewSecondsWhenPreviewTimeIsNotSet(string start, string end, long expectedStart, long expectedEnd)
+    {
+        var metadata = SongMetadata.CreateFromIni(CreateModifiers(
+            ("preview_start_time", start, ModifierType.Int64),
+            ("preview_end_time", end, ModifierType.Int64),
+            ("preview_start_seconds", "30", ModifierType.Double),
+            ("preview_end_seconds", "60", ModifierType.Double)
+        ));
+
+        Assert.That(metadata.Preview, Is.EqualTo((expectedStart, expectedEnd)));
+    }
+
+    [Test]
+    public void CreateFromIni_ReadsMinusOneInKeysThatCannotBeNegativeAsNotSet()
+    {
+        var metadata = CreateMetadataFromSongIni(
+            """
+            [song]
+            track = 5
+            album_track = -1
+            playlist_track = -1
+            vocal_scroll_speed = -1
+            """
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(metadata.AlbumTrack, Is.EqualTo(int.MaxValue));
+            Assert.That(metadata.PlaylistTrack, Is.EqualTo(int.MaxValue));
+            Assert.That(metadata.VocalScrollSpeedScalingFactor, Is.Null);
+        }
+    }
+
+    // Negative values are valid in delay and video_start_time, so -1 is the number
+    [Test]
+    public void CreateFromIni_ReadsMinusOneInKeysThatCanBeNegativeAsTheNumber()
+    {
+        var metadata = CreateMetadataFromSongIni(
+            """
+            [song]
+            delay = -1
+            video_start_time = -1
+            """
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(metadata.SongOffset, Is.EqualTo(-1L));
+            Assert.That(metadata.Video.Start, Is.EqualTo(-1L));
+        }
+    }
+
     [Test]
     public void FillFromIni_PrefersNonZeroDelayAndFallsBackToDelaySecondsWhenDelayIsZero()
     {
         var explicitDelay = SongMetadata.CreateFromIni(CreateModifiers(
-            ("delay", "500", ModifierType.Int64),
+            ("delay", "500", ModifierType.Delay),
             ("delay_seconds", "3.5", ModifierType.Double)
         ));
 
         var fallbackDelay = SongMetadata.CreateFromIni(CreateModifiers(
-            ("delay", "0", ModifierType.Int64),
+            ("delay", "0", ModifierType.Delay),
             ("delay_seconds", "3.5", ModifierType.Double)
         ));
 
