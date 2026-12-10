@@ -45,7 +45,10 @@ namespace YARG.Core.IO.Ini
         private Dictionary<string, bool>? _booleans; 
         private Dictionary<string, float>? _floats; 
         private Dictionary<string, double>? _doubles; 
-        private Dictionary<string, (long, long)>? _int64Arrays; 
+        private Dictionary<string, (long, long)>? _int64Arrays;
+
+        // Int32 keys whose value was blank or unreadable and so reads as 0; Extract can't tell that 0 from a written 0
+        private HashSet<string>? _unreadableInt32s;
 
         public bool Contains(string key)
         {
@@ -65,6 +68,15 @@ namespace YARG.Core.IO.Ini
                 || DictContains(_floats, key)
                 || DictContains(_doubles, key)
                 || DictContains(_int64Arrays, key);
+        }
+
+        /// <summary>
+        /// Whether the key's last Int32 value was blank or unreadable, so that <see cref="Extract(string, out int)"/>
+        /// returns 0 for it. Call before extracting the key.
+        /// </summary>
+        public bool IsUnreadableInt32(string key)
+        {
+            return _unreadableInt32s != null && _unreadableInt32s.Contains(key);
         }
 
         public void Add<TChar>(ref YARGTextContainer<TChar> container, in IniModifierOutline outline, bool isChartFile)
@@ -108,12 +120,8 @@ namespace YARG.Core.IO.Ini
                     }
                 case ModifierType.Int32:
                     {
-                        if (!YARGTextReader.TryExtract(ref container, out int value))
-                        {
-                            value = 0;
-                        }
-                        _int32s ??= new Dictionary<string, int>();
-                        _int32s[outline.Output] = value;
+                        bool readable = YARGTextReader.TryExtract(ref container, out int value);
+                        AddInt32(outline.Output, readable, value);
                         break;
                     }
                 case ModifierType.UInt16:
@@ -224,12 +232,8 @@ namespace YARG.Core.IO.Ini
                     }
                 case ModifierType.Int32:
                     {
-                        if (!YARGTextReader.TryExtract(ref container, out int value))
-                        {
-                            value = 0;
-                        }
-                        _int32s ??= new Dictionary<string, int>();
-                        _int32s[outline.Output] = value;
+                        bool readable = YARGTextReader.TryExtract(ref container, out int value);
+                        AddInt32(outline.Output, readable, value);
                         break;
                     }
                 case ModifierType.UInt16:
@@ -436,6 +440,22 @@ namespace YARG.Core.IO.Ini
 #endif
             values = default!;
             return _int64Arrays != null && _int64Arrays.Remove(key, out values);
+        }
+
+        private void AddInt32(string key, bool readable, int value)
+        {
+            // A blank or unreadable value reads as 0, as it always has
+            _int32s ??= new Dictionary<string, int>();
+            _int32s[key] = readable ? value : 0;
+            if (readable)
+            {
+                _unreadableInt32s?.Remove(key);
+            }
+            else
+            {
+                _unreadableInt32s ??= new HashSet<string>();
+                _unreadableInt32s.Add(key);
+            }
         }
 
         private static void Union<TValue>(ref Dictionary<string, TValue>? dest, Dictionary<string, TValue>? source)

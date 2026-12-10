@@ -201,16 +201,32 @@ namespace YARG.Core.Song
         protected internal static ScanResult ScanChart(IniSubEntry entry, FixedArray<byte> file, IniModifierCollection modifiers, FileCollection? collection = null,
             UltraStarHeader? header = null, UltraStarChartFile? duetChart = null)
         {
-            var drums_type = DrumsType.FourOrFive;
-            if (modifiers.Extract("five_lane_drums", out bool fiveLaneDrums))
+            // A true five_lane_drums, then a true pro_drums, sets the drum type. A false one is the same as no key,
+            // and the notes decide: a cymbal or tom marker gives pro, then a 5-lane note five lane, then four lane.
+            var drums_type = DrumsType.Any;
+            // Read before the keys are extracted: any pro_drums or pro_drum line (both are read as pro_drums), even
+            // false or blank, still counts as present for the .mid default below
+            bool hasProDrumsKey = modifiers.Contains("pro_drums");
+            if (modifiers.Extract("five_lane_drums", out bool fiveLaneDrums) && fiveLaneDrums)
             {
-                drums_type = fiveLaneDrums ? DrumsType.FiveLane : DrumsType.FourLane;
+                drums_type = DrumsType.FiveLane;
+            }
+            else if (modifiers.Extract("pro_drums", out bool proDrums) && proDrums)
+            {
+                drums_type = DrumsType.ProDrums;
             }
 
             if (entry._chartFormat == ChartFormat.UltraStar)
             {
                 return ScanUltraStar(entry, file, collection, header, duetChart);
             }
+
+            // Read here, as drum finalization needs it before SetIntensities does; -1 means the key isn't set.
+            // Only 0 and above set the .mid default below: a negative, blank or unreadable value reads as not set, as in
+            // Clone Hero. The intensity shown still reads a blank or unreadable value as 0, as for every other diff_ key.
+            bool realDrumsUnreadable = modifiers.IsUnreadableInt32("diff_drums_real");
+            int diffDrumsReal = modifiers.Extract("diff_drums_real", out int realIntensity) ? realIntensity : -1;
+            bool hasRealDrums = diffDrumsReal >= 0 && !realDrumsUnreadable;
 
             ScanExpected<long> resolution;
             if (entry._chartFormat == ChartFormat.Chart)
@@ -237,12 +253,20 @@ namespace YARG.Core.Song
             }
             else // if (chartType == ChartType.Mid || chartType == ChartType.Midi) // Uncomment for any future file type
             {
-                resolution = ParseDotMidi(file, modifiers, ref entry._parts, ref drums_type);
+                resolution = ParseMidi(file, ref entry._parts, ref drums_type);
             }
 
             if (!resolution)
             {
                 return resolution.Error;
+            }
+
+            // A .mid with no tom markers, no 5-lane note and no pro_drums key is pro when song.ini or the .sng metadata
+            // sets diff_drums_real to 0 or above, as it was before the scan let the notes decide; any pro_drums line,
+            // even false or blank, keeps it as is.
+            if (entry._chartFormat != ChartFormat.Chart && drums_type == DrumsType.Any && !hasProDrumsKey && hasRealDrums)
+            {
+                drums_type = DrumsType.ProDrums;
             }
 
             FinalizeDrums(ref entry._parts, drums_type);
@@ -257,7 +281,7 @@ namespace YARG.Core.Song
             }
 
             SongMetadata.FillFromIni(ref entry._metadata, modifiers);
-            SetIntensities(modifiers, ref entry._parts);
+            SetIntensities(modifiers, ref entry._parts, diffDrumsReal);
 
             (entry._parsedYear, entry._yearAsNumber) = ParseYear(entry._metadata.Year);
             entry._hash = HashWrapper.Hash(file.ReadOnlySpan);
@@ -418,12 +442,6 @@ namespace YARG.Core.Song
         private static ScanExpected<long> ParseDotChart<TChar>(ref YARGTextContainer<TChar> container, IniModifierCollection modifiers, ref AvailableParts parts, ref DrumsType drumsType)
             where TChar : unmanaged, IEquatable<TChar>, IConvertible
         {
-            if (drumsType != DrumsType.FiveLane && modifiers.Extract("pro_drums", out bool proDrums) && proDrums)
-            {
-                drumsType |= DrumsType.ProDrums;
-                drumsType &= ~DrumsType.FourLane;
-            }
-
             long resolution = 192;
             if (YARGChartFileReader.ValidateTrack(ref container, YARGChartFileReader.HEADERTRACK))
             {
@@ -447,17 +465,6 @@ namespace YARG.Core.Song
                 }
             }
             return resolution;
-        }
-
-        private static ScanExpected<long> ParseDotMidi(FixedArray<byte> file, IniModifierCollection modifiers, ref AvailableParts parts, ref DrumsType drumsType)
-        {
-            if (drumsType != DrumsType.FiveLane && (!modifiers.Extract("pro_drums", out bool proDrums) || proDrums))
-            {
-                // .mid's default state when the value isn't provided is ProDrums, differing with .chart
-                drumsType |= DrumsType.ProDrums;
-                drumsType &= ~DrumsType.FourLane;
-            }
-            return ParseMidi(file, ref parts, ref drumsType);
         }
 
         /// <returns>Whether the track was fully traversed</returns>
@@ -572,12 +579,10 @@ namespace YARG.Core.Song
                     }
                     else if (lane == 5)
                     {
-                        // In other words, the DrumsType.FiveLane bit is active
-                        if (drumsType >= DrumsType.FiveLane)
-                        {
-                            drumsType = DrumsType.FiveLane;
-                            part.ActivateDifficulty(difficulty);
-                        }
+                        // A green tom in pro, or green in five lane: the drums can't be four lane.
+                        // A cymbal marker anywhere still makes them pro, so the type stays open.
+                        drumsType &= ~DrumsType.FourLane;
+                        part.ActivateDifficulty(difficulty);
                     }
                     else if (YELLOW_CYMBAL <= lane && lane <= GREEN_CYMBAL)
                     {
@@ -760,7 +765,7 @@ namespace YARG.Core.Song
             return HashWrapper.Hash(combined);
         }
 
-        private static void SetIntensities(IniModifierCollection modifiers, ref AvailableParts parts)
+        private static void SetIntensities(IniModifierCollection modifiers, ref AvailableParts parts, int realDrumsIntensity)
         {
             if (modifiers.Extract("diff_band", out int intensity))
             {
@@ -829,10 +834,10 @@ namespace YARG.Core.Song
                 parts.EliteDrums.Intensity = (sbyte) intensity;
             }
 
-            if (modifiers.Extract("diff_drums_real", out intensity) && intensity != -1)
+            if (realDrumsIntensity != -1)
             {
-                parts.ProDrums.Intensity = (sbyte) intensity;
-                parts.EliteDrums.Intensity = (sbyte) intensity;
+                parts.ProDrums.Intensity = (sbyte) realDrumsIntensity;
+                parts.EliteDrums.Intensity = (sbyte) realDrumsIntensity;
                 if (parts.FourLaneDrums.Intensity == -1)
                 {
                     parts.FourLaneDrums.Intensity = parts.ProDrums.Intensity;
