@@ -48,8 +48,13 @@ namespace YARG.Core.Engine.Vocals
         public VocalsEngineParameters(HitWindowSettings hitWindow, int maxMultiplier, float[] starMultiplierThresholds, float[] soloBonusStarMultiplierThresholds,
             float pitchWindow, float pitchWindowPerfect, double phraseHitPercent, double approximateVocalFps,
             bool singToActivateStarPower, int pointsPerPhrase, int partyVocalsMicCount = 1,
-            Instrument partyVocalsChartSource = Instrument.Harmony)
-            : base(hitWindow, maxMultiplier, 0, 0, starMultiplierThresholds, soloBonusStarMultiplierThresholds, enableLanes: false)
+            Instrument partyVocalsChartSource = Instrument.Harmony, bool starPowerEnabled = true,
+            bool noteScoreScalesWithAccuracy = false, double fullPointHitWindow = DEFAULT_FULL_POINT_HIT_WINDOW,
+            double minimumHitScoreMultiplier = DEFAULT_MINIMUM_HIT_SCORE_MULTIPLIER)
+            : base(hitWindow, maxMultiplier, 0, 0, starMultiplierThresholds, soloBonusStarMultiplierThresholds,
+                enableLanes: false, starPowerEnabled: starPowerEnabled,
+                noteScoreScalesWithAccuracy: noteScoreScalesWithAccuracy, fullPointHitWindow: fullPointHitWindow,
+                minimumHitScoreMultiplier: minimumHitScoreMultiplier)
         {
             PitchWindow = pitchWindow;
             PitchWindowPerfect = pitchWindowPerfect;
@@ -79,7 +84,9 @@ namespace YARG.Core.Engine.Vocals
         private VocalsEngineParameters(VocalsEngineParameters source, int micCount, Instrument chartSource)
             : base(source.HitWindow.Clone(), source.MaxMultiplier, source.StarPowerWhammyBuffer,
                 source.SustainDropLeniency, (float[]) source.StarMultiplierThresholds.Clone(),
-                (float[]) source.SoloBonusStarMultiplierThresholds.Clone(), source.EnableLanes)
+                (float[]) source.SoloBonusStarMultiplierThresholds.Clone(), source.EnableLanes,
+                source.StarPowerEnabled, source.NoteScoreScalesWithAccuracy, source.FullPointHitWindow,
+                source.MinimumHitScoreMultiplier)
         {
             SongSpeed = source.SongSpeed;
             PitchWindow = source.PitchWindow;

@@ -117,7 +117,7 @@ public class PartyVocalsSessionTests
         using var buffer = FixedArray<byte>.Alloc((int) bytes.Length);
         bytes.ToArray().CopyTo(buffer.Span);
         var stream = new FixedArrayStream(buffer);
-        var restored = new VocalsEngineParameters(ref stream, 20);
+        var restored = new VocalsEngineParameters(ref stream, ReplayIO.REPLAY_VERSIONS.CURRENT);
         Assert.That(restored.PartyVocalsMicCount, Is.EqualTo(count));
         Assert.That(restored.PartyVocalsChartSource, Is.EqualTo(source));
     }

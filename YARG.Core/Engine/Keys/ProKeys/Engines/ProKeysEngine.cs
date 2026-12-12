@@ -111,7 +111,6 @@ namespace YARG.Core.Engine.Keys
                 else if (note.IsStarPowerEnd && note.ParentOrSelf.WasFullyHit())
                 {
                     AwardStarPower(note);
-                    EngineStats.StarPowerPhrasesHit++;
                 }
             }
 
@@ -241,8 +240,10 @@ namespace YARG.Core.Engine.Keys
 
         protected override void AddScore(ProKeysNote note)
         {
-            AddScore(POINTS_PER_PRO_KEYS_NOTE);
-            EngineStats.NoteScore += POINTS_PER_PRO_KEYS_NOTE;
+            int scoredNotePoints = ApplyAccuracyScore(note, POINTS_PER_PRO_KEYS_NOTE);
+
+            AddScore(scoredNotePoints);
+            EngineStats.NoteScore += scoredNotePoints;
         }
 
         protected sealed override (int baseScore, int noteScore) CalculateChartScores()
@@ -278,6 +279,9 @@ namespace YARG.Core.Engine.Keys
             YargLogger.LogDebug($"[Pro Keys] Base score: {baseScore}, Max Combo: {combo}");
             return ((int) Math.Round(baseScore), (int) Math.Round(noteScore));
         }
+
+        protected override int CalculateMaxScoreWithoutStarPower()
+            => CalculateMaxScoreWithSustains(POINTS_PER_PRO_KEYS_NOTE, _ => true);
 
         protected override bool IsKeyInTime(ProKeysNote note, double frontEnd) => IsKeyInTime(note, note.Key, frontEnd);
     }
