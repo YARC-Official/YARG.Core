@@ -76,6 +76,8 @@ namespace YARG.Core.Audio
 
         protected internal abstract MicDevice? CreateInputDevice(InputDeviceInfo device);
 
+        protected internal virtual bool CanCreateInputDeviceOffThread => false;
+
         protected internal virtual MicDevice? GetInputDevice(string name)
         {
             if (InputDeviceInfo.TryParseDisplayName(name, out var baseName, out var channel))
