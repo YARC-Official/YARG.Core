@@ -93,7 +93,7 @@ namespace YARG.Core.Song
                     case MidiTrackType.Pro_Keys_H: if (!parts.ProKeys[Difficulty.Hard]   && Midi_ProKeys_Preparser.Parse(track)) parts.ProKeys.ActivateDifficulty(Difficulty.Hard); break;
                     case MidiTrackType.Pro_Keys_X: if (!parts.ProKeys[Difficulty.Expert] && Midi_ProKeys_Preparser.Parse(track)) parts.ProKeys.ActivateDifficulty(Difficulty.Expert); break;
 
-                    case MidiTrackType.Vocals: if (!parts.LeadVocals[0]    && Midi_Vocal_Preparser.Parse(track, true, out _)) parts.LeadVocals.ActivateSubtrack(0); break;
+                    case MidiTrackType.Vocals: if (!parts.LeadVocals[0]    && Midi_Vocal_Preparser.ParseSoloVocals(track)) parts.LeadVocals.ActivateSubtrack(0); break;
                     case MidiTrackType.Harm1:
                         if (!parts.HarmonyVocals[0])
                         {

@@ -205,10 +205,14 @@ public class SongEntryScanningTests
         }
     }
 
-    [TestCase("first-pickup", 1)]
-    [TestCase("gap-pickup", 1)]
-    [TestCase("after-final-end", 0)]
-    public void HarmonyAndSoloUseTheirOwnPhraseBoundaries(string scenario, int expectedHarmony)
+    [TestCase("first-pickup", 1, false)]
+    [TestCase("gap-pickup", 1, false)]
+    // In PART VOCALS, a note on a phrase's end tick belongs to that phrase unless the next phrase starts on that
+    // tick, so this note is in the last phrase, and the scan counts it as the loader does. A HARM1 phrase ends
+    // before its end tick, where the next phrase starts, so harmonies leave the note out.
+    [TestCase("after-final-end", 0, true)]
+    public void HarmonyAndSoloUseTheirOwnPhraseBoundaries(string scenario, int expectedHarmony,
+        bool expectedLeadVocals)
     {
         var bytes = WriteMidi(MakeSyncTrack(), MakePickupTrack("HARM1", scenario),
             MakePickupTrack("PART VOCALS", scenario));
@@ -218,8 +222,84 @@ public class SongEntryScanningTests
 
         Assert.That(HarmonyContentMask(chart), Is.EqualTo(expectedHarmony));
         Assert.That(parts.HarmonyVocals.SubTracks, Is.EqualTo(expectedHarmony));
-        Assert.That(chart.Vocals.Parts[0].NotePhrases, Is.Empty);
-        Assert.That(parts.LeadVocals.IsActive(), Is.False);
+        Assert.That(chart.Vocals.Parts[0].NotePhrases, expectedLeadVocals ? Is.Not.Empty : Is.Empty);
+        Assert.That(parts.LeadVocals.IsActive(), Is.EqualTo(expectedLeadVocals));
+    }
+
+    // A PART VOCALS note on a phrase's end tick belongs to that phrase, unless the next phrase starts on that tick:
+    // then it belongs to the next phrase. The scan finds lead vocals in either case, whether the note or the phrase
+    // markers come first in the file on that tick.
+    [TestCase("last", false, 0)]
+    [TestCase("last", true, 0)]
+    [TestCase("middle", false, 0)]
+    [TestCase("middle", true, 0)]
+    [TestCase("next-starts-there", false, 20)]
+    [TestCase("next-starts-there", true, 20)]
+    // No phrase before the note, and a phrase starting on its tick after it in the file
+    [TestCase("first-starts-there", true, 20)]
+    public void SoloVocalsNoteOnAPhraseBoundaryIsScannedAsLoaded(string layout, bool noteFirstInFile,
+        int expectedPhraseTick)
+    {
+        const byte phrase = 105;
+        const byte pitch = 60;
+        var events = new List<(long tick, MidiEvent midiEvent)>();
+        if (layout != "first-starts-there")
+        {
+            events.Add((0, new NoteOnEvent((SevenBitNumber) phrase, (SevenBitNumber) 100)));
+        }
+        if (noteFirstInFile)
+        {
+            events.Add((20, new NoteOnEvent((SevenBitNumber) pitch, (SevenBitNumber) 100)));
+        }
+        if (layout != "first-starts-there")
+        {
+            events.Add((20, new NoteOffEvent((SevenBitNumber) phrase, (SevenBitNumber) 0)));
+        }
+        if (layout is "next-starts-there" or "first-starts-there")
+        {
+            events.Add((20, new NoteOnEvent((SevenBitNumber) phrase, (SevenBitNumber) 100)));
+        }
+        if (!noteFirstInFile)
+        {
+            events.Add((20, new NoteOnEvent((SevenBitNumber) pitch, (SevenBitNumber) 100)));
+        }
+        events.Add((22, new NoteOffEvent((SevenBitNumber) pitch, (SevenBitNumber) 0)));
+        if (layout is "next-starts-there" or "first-starts-there")
+        {
+            events.Add((40, new NoteOffEvent((SevenBitNumber) phrase, (SevenBitNumber) 0)));
+        }
+        if (layout == "middle")
+        {
+            events.Add((40, new NoteOnEvent((SevenBitNumber) phrase, (SevenBitNumber) 100)));
+            events.Add((60, new NoteOffEvent((SevenBitNumber) phrase, (SevenBitNumber) 0)));
+        }
+
+        var bytes = WriteMidi(MakeSyncTrack(), MakeTrack("PART VOCALS", events));
+        var (_, parts) = ParseMidi(bytes);
+        using var stream = new MemoryStream(bytes);
+        var chart = SongChart.FromMidi(ParseSettings.Default_Midi, MidFileLoader.LoadMidiFile(stream));
+        var phrases = chart.Vocals.Parts[0].NotePhrases;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(parts.LeadVocals.IsActive(), Is.True);
+            Assert.That(phrases, Has.Count.EqualTo(1));
+            Assert.That(phrases[0].Tick, Is.EqualTo((uint) expectedPhraseTick));
+            Assert.That(phrases[0].PhraseParentNote.ChildNotes.Select(note => note.Tick), Is.EqualTo(new uint[] { 20 }));
+        }
+    }
+
+    private static TrackChunk MakeTrack(string name, IEnumerable<(long tick, MidiEvent midiEvent)> events)
+    {
+        var track = new TrackChunk(new SequenceTrackNameEvent(name));
+        long previousTick = 0;
+        foreach (var (tick, midiEvent) in events)
+        {
+            midiEvent.DeltaTime = tick - previousTick;
+            previousTick = tick;
+            track.Events.Add(midiEvent);
+        }
+        return track;
     }
 
     private static TrackChunk MakePickupTrack(string name, string scenario)
