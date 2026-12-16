@@ -18,8 +18,7 @@ namespace YARG.Core.Game
         NoDynamics    = 1 << 8,
         NoVocalPercussion = 1 << 9,
         RangeCompress = 1 << 10,
-        OpensToGreens = 1 << 11,
-        RandomColors  = 1 << 12
+        OpensToGreens = 1 << 11
     }
 
     public static class ModifierConflicts
@@ -71,8 +70,7 @@ namespace YARG.Core.Game
                     Modifier.HoposToTaps   |
                     Modifier.TapsToHopos   |
                     Modifier.RangeCompress |
-                    Modifier.OpensToGreens |
-                    Modifier.RandomColors,
+                    Modifier.OpensToGreens,
 
                 GameMode.SixFretGuitar =>
                     Modifier.AllStrums     |
