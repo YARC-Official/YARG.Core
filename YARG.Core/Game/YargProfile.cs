@@ -18,7 +18,7 @@ namespace YARG.Core.Game
         /// The current version for profile serialization.
         /// Increment this when adding new fields to the profile that may affect deserialization.
         /// </summary>
-        internal const int PROFILE_VERSION = 12;
+        internal const int PROFILE_VERSION = 13;
 
         public int Version;
 
@@ -71,6 +71,8 @@ namespace YARG.Core.Game
         public bool RandomColors;
 
         public OpenLaneDisplayType OpenLaneDisplayType;
+
+        public bool ProKeysChordNames;
 
         public StarPowerActivationType StarPowerActivationType;
 
@@ -233,6 +235,7 @@ namespace YARG.Core.Game
             UseCymbalModels = true;
             StarPowerActivationType = StarPowerActivationType.RightmostNote;
             OpenLaneDisplayType = OpenLaneDisplayType.Never;
+            ProKeysChordNames = false;
 
             // Set preset IDs to default
             ColorProfile = Game.ColorProfile.Default.Id;
@@ -399,6 +402,11 @@ namespace YARG.Core.Game
             if (Version >= 12 || hasLegacyChartPreference)
             {
                 PartyVocalsChartPreference = (PartyVocalsChartPreference) stream.ReadByte();
+            }
+
+            if (Version >= 13)
+            {
+                ProKeysChordNames = stream.ReadBoolean();
             }
         }
 
@@ -683,6 +691,8 @@ namespace YARG.Core.Game
             writer.Write(VenueInstrument ?? string.Empty);
             writer.Write(CanControlMenus);
             writer.Write((byte) PartyVocalsChartPreference);
+
+            writer.Write(ProKeysChordNames);
         }
 
         private static DrumsHighwayItem[] DEFAULT_FOUR_LANE_ORDERING = new DrumsHighwayItem[] {
