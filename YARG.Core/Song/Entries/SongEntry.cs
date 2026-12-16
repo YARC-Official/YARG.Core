@@ -231,6 +231,7 @@ namespace YARG.Core.Song
 
         public override string ToString() { return Artist + " | " + Name; }
 
+        // Null means that the song uses the file's value
         [field: NonSerialized]
         public Dictionary<Instrument, sbyte>? FretworkIntensities { get; set; }
 

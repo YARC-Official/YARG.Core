@@ -5,8 +5,37 @@ using YARG.Core.Chart;
 
 namespace YARG.Core.Song
 {
+    /// <summary>
+    /// Implements the Fretwork difficulty calculation.
+    /// Based on Fretwork by Staycation44:
+    /// https://github.com/Staycation44/fretwork
+    ///
+    /// Licensed under the MIT License.
+    /// See the license text below.
+
+    // Copyright (c) 2026 Staycation
+
+    // Permission is hereby granted, free of charge, to any person obtaining a copy
+    // of this software and associated documentation files (the "Software"), to deal
+    // in the Software without restriction, including without limitation the rights
+    // to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    // copies of the Software, and to permit persons to whom the Software is
+    // furnished to do so, subject to the following conditions:
+
+    // The above copyright notice and this permission notice shall be included in all
+    // copies or substantial portions of the Software.
+
+    // THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    // IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    // FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    // AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    // SOFTWARE.
+    /// </summary>
     public static class FretworkDifficulty
     {
+        // Constants used by the original Fretwork
         private const double WINDOW_MS = 1000;
         private const double STEP_MS = 250;
         private const double EPSILON_RATIO = 0.05;
@@ -113,6 +142,7 @@ namespace YARG.Core.Song
                 {
                     if (part.Pad == (int) FourLaneDrumPad.Kick)
                     {
+                        // Fretwork scores the 1x kick reading so double kicks are ignored
                         kick |= !part.IsDoubleKick;
                         continue;
                     }
@@ -147,6 +177,7 @@ namespace YARG.Core.Song
                 return 0;
             }
 
+            // Hits inside roll lanes are capped because of fretwork's 4 hits per second cap
             var rolls = phrases.Where(p => p.Type is PhraseType.TremoloLane or PhraseType.TrillLane).ToArray();
             var normalPrefix = new double[hits + 1];
             var rollPrefix = new double[hits + 1];
