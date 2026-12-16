@@ -42,7 +42,7 @@ namespace YARG.Core.Chart
             SustainCutoffThreshold = SETTING_DEFAULT,
             ChordHopoCancellation = false,
             StarPowerNote = SETTING_DEFAULT,
-            NoteSnapThreshold = 0,
+            NoteSnapThreshold = SETTING_DEFAULT,
             TuningOffsetCents = 0,
         };
 
@@ -53,7 +53,7 @@ namespace YARG.Core.Chart
             SustainCutoffThreshold = 0,
             ChordHopoCancellation = false,
             StarPowerNote = SETTING_DEFAULT,
-            NoteSnapThreshold = 0,
+            NoteSnapThreshold = SETTING_DEFAULT,
             TuningOffsetCents = 0,
         };
 
@@ -64,7 +64,7 @@ namespace YARG.Core.Chart
             SustainCutoffThreshold = SETTING_DEFAULT,
             ChordHopoCancellation = false,
             StarPowerNote = 116,
-            NoteSnapThreshold = 0,
+            NoteSnapThreshold = SETTING_DEFAULT,
             TuningOffsetCents = 0,
         };
 
@@ -107,9 +107,22 @@ namespace YARG.Core.Chart
         /// The tick threshold to use for snapping together single notes into chords.
         /// </summary>
         /// <remarks>
-        /// Defaults to 10 in CON files, and 0 in other charts.
+        /// Uses the <c>chord_snap_threshold</c> tag from song.ini files: a note less than this many ticks after
+        /// the start of a chord joins it, takes its note type, and keeps its own length.<br/>
+        /// Defaults to 11 in .mid charts and CON files, except on drums, and 0 (no snapping) otherwise.
         /// </remarks>
         public long NoteSnapThreshold;
+
+        /// <summary>
+        /// How many ticks before its start a .mid marker that toggles a note flag, other than a tom marker, also
+        /// covers notes.
+        /// </summary>
+        /// <remarks>
+        /// Rock Band covers a note whose note-off falls within the marker, which a note that starts just before
+        /// the marker can have. Tom markers read held notes by Rock Band's rule in every .mid instead.<br/>
+        /// Defaults to 10 in CON files, and 0 in other charts.
+        /// </remarks>
+        public long MarkerLookback;
 
         /// <summary>
         /// The MIDI note to use for Star Power phrases in .mid charts.

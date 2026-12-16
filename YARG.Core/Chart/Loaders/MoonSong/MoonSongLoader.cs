@@ -17,17 +17,29 @@ namespace YARG.Core.Chart
     /// </summary>
     internal partial class MoonSongLoader : ISongLoader
     {
-        private delegate TNote CreateNoteDelegate<TNote>(MoonNote moonNote, CurrentPhrases currentPhrases, List<TNote> notes)
+        // Returns null for a note that's left out
+        private delegate TNote? CreateNoteDelegate<TNote>(MoonNote moonNote, CurrentPhrases currentPhrases, List<TNote> notes)
+            where TNote : Note<TNote>;
+        // Sees a note that the difficulty leaves out, like a double kick below Expert+
+        private delegate void SkippedNoteDelegate<TNote>(MoonNote moonNote, List<TNote> notes)
             where TNote : Note<TNote>;
         private delegate void ProcessTextDelegate(MoonText text);
         private delegate Phrase? ValidatePhraseDelegate(Phrase phrase, List<Phrase> phrases);
         private delegate void FinalPassDelegate<TNote>(InstrumentDifficulty<TNote> chart) where TNote : Note<TNote>;
 
+        // Snaps notes 1 to 10 ticks after a chord into it, as Rock Band does
+        private const long DEFAULT_NOTE_SNAP_THRESHOLD = 11;
+
         private MoonSong _moonSong;
         private ParseSettings _settings;
+        // The most ticks a note can start after a chord and still snap into it, on the track being loaded
+        private long _maxSnapDistance;
         // .chart format uses inclusive solo phrase boundaries (the note at phrase end tick is inside the solo);
         // .mid format uses exclusive boundaries. Other formats should set this based on their own spec.
         private bool _inclusiveSoloBoundary;
+        // .mid format snaps notes into chords when the chart sets no threshold, as Rock Band does;
+        // .chart format snaps only when it's set. Other formats should set this based on their own spec.
+        private bool _snapsNotesByDefault;
 
         // Set only by LoadUltraStar. Gates the ChildNotes slide-child walk in FixLyricLengths,
         // which only UltraStar's flattened pitch-slide chains need (see MoonSongLoader.Vocals.cs).
@@ -74,13 +86,13 @@ namespace YARG.Core.Chart
                 ? ChartReader.ReadFromFile(ref settings, filePath)
                 : MidReader.ReadMidi(ref settings, filePath);
 
-            return new(song, settings) { _inclusiveSoloBoundary = isChart };
+            return new(song, settings) { _inclusiveSoloBoundary = isChart, _snapsNotesByDefault = !isChart };
         }
 
         public static MoonSongLoader LoadMidi(ParseSettings settings, MidiFile midi)
         {
             var song = MidReader.ReadMidi(ref settings, midi);
-            return new(song, settings);
+            return new(song, settings) { _snapsNotesByDefault = true };
         }
 
         public static MoonSongLoader LoadDotChart(ParseSettings settings, ReadOnlySpan<char> chartText)
@@ -149,7 +161,8 @@ namespace YARG.Core.Chart
             CreateNoteDelegate<TNote> createNote,
             ProcessTextDelegate? processText = null,
             ValidatePhraseDelegate? validatePhrase = null,
-            FinalPassDelegate<TNote>? finalPassDelegate = null)
+            FinalPassDelegate<TNote>? finalPassDelegate = null,
+            SkippedNoteDelegate<TNote>? skippedNote = null)
             where TNote : Note<TNote>
         {
             _currentMode = instrument.ToNativeGameMode();
@@ -160,8 +173,10 @@ namespace YARG.Core.Chart
             _currentMoonInstrument = YargInstrumentToMoonInstrument(_currentInstrument);
             _currentMoonDifficulty = YargDifficultyToMoonDifficulty(_currentDifficulty);
 
+            _maxSnapDistance = GetNoteSnapThreshold(_currentMode) - 1;
+
             var moonChart = GetMoonChart(instrument, difficulty);
-            var notes = GetNotes(moonChart, difficulty, createNote, processText);
+            var notes = GetNotes(moonChart, difficulty, createNote, processText, skippedNote);
             var phrases = GetPhrases(moonChart, validatePhrase);
             var textEvents = GetTextEvents(moonChart);
 
@@ -176,7 +191,8 @@ namespace YARG.Core.Chart
         }
 
         private List<TNote> GetNotes<TNote>(MoonChart moonChart, Difficulty difficulty,
-            CreateNoteDelegate<TNote> createNote, ProcessTextDelegate? processText = null)
+            CreateNoteDelegate<TNote> createNote, ProcessTextDelegate? processText = null,
+            SkippedNoteDelegate<TNote>? skippedNote = null)
             where TNote : Note<TNote>
         {
             var notes = new List<TNote>(moonChart.notes.Count);
@@ -218,15 +234,153 @@ namespace YARG.Core.Chart
                 // Skip Expert+ notes if not on Expert+
                 if (difficulty != Difficulty.ExpertPlus && (moonNote.flags & MoonNote.Flags.InstrumentPlus) != 0)
                 {
+                    skippedNote?.Invoke(moonNote, notes);
                     continue;
                 }
 
                 var newNote = createNote(moonNote, currentPhrases, notes);
-                AddNoteToList(notes, newNote);
+                if (newNote is not null)
+                {
+                    AddNoteToList(notes, newNote);
+                }
             }
+
+            SetPhraseFlags(notes, moonChart.specialPhrases);
+            SetCodaEndFlags(notes, moonChart.notes);
 
             notes.TrimExcess();
             return notes;
+        }
+
+        /// <summary>
+        /// Flags the chord that ends each coda. MidReader flags the coda's last note as written, and that note keeps
+        /// the flag when it stays on its own tick. When chord snapping moves it into the chord before it, it takes
+        /// that chord's flags instead, and the difficulty can leave it out, such as a double kick below Expert+, so
+        /// no note would end the coda. The chord it ends up in, or the chord before it when it's left out, is the last
+        /// chord at or before its written tick, so that chord takes the flag.
+        /// </summary>
+        private void SetCodaEndFlags<TNote>(List<TNote> notes, List<MoonNote> moonNotes)
+            where TNote : Note<TNote>
+        {
+            // MidReader flags a coda end only when the song has a coda
+            if (_codaTicks.Count == 0)
+            {
+                return;
+            }
+
+            int noteIndex = -1;
+            foreach (var moonNote in moonNotes)
+            {
+                if ((moonNote.flags & MoonNote.Flags.CodaEnd) == 0)
+                {
+                    continue;
+                }
+
+                while (noteIndex + 1 < notes.Count && notes[noteIndex + 1].Tick <= moonNote.tick)
+                {
+                    noteIndex++;
+                }
+
+                if (noteIndex < 0 || ChordHasFlag(notes[noteIndex], NoteFlags.CodaEnd))
+                {
+                    continue;
+                }
+
+                foreach (var chordNote in notes[noteIndex].AllNotes)
+                {
+                    chordNote.ActivateFlag(NoteFlags.CodaEnd);
+                }
+            }
+        }
+
+        private static bool ChordHasFlag<TNote>(TNote chord, NoteFlags flag)
+            where TNote : Note<TNote>
+        {
+            foreach (var chordNote in chord.AllNotes)
+            {
+                if ((chordNote.Flags & flag) != 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Flags the notes in star power phrases and solos, and the notes that start and end them. This runs on the
+        /// notes as they end up, after chord snapping has moved notes into the chords before them and the difficulty
+        /// has left notes out, such as a double kick below Expert+, as Clone Hero does. Flagging the notes as written
+        /// would leave a phrase with no start or end note when its first or last note is moved or left out, so its
+        /// star power would never be awarded, or its solo would never end.
+        /// </summary>
+        private void SetPhraseFlags<TNote>(List<TNote> notes, List<MoonPhrase> moonPhrases)
+            where TNote : Note<TNote>
+        {
+            int moonPhraseIndex = 0;
+            var currentPhrases = new CurrentPhrases();
+
+            for (int i = 0; i < notes.Count; i++)
+            {
+                var note = notes[i];
+                var previous = i > 0 ? notes[i - 1] : null;
+                var next = i + 1 < notes.Count ? notes[i + 1] : null;
+
+                // Keep track of active special phrases, as GetNotes does
+                while (moonPhraseIndex < moonPhrases.Count)
+                {
+                    var moonPhrase = moonPhrases[moonPhraseIndex];
+                    if (moonPhrase.tick > note.Tick)
+                        break;
+
+                    currentPhrases[moonPhrase.type] = moonPhrase;
+                    moonPhraseIndex++;
+                }
+
+                var flags = NoteFlags.None;
+
+                // Star power
+                if (currentPhrases.TryGetValue(MoonPhrase.Type.Starpower, out var starPower) && IsTickInPhrase(note.Tick, starPower, inclusiveEnd: false))
+                {
+                    flags |= NoteFlags.StarPower;
+
+                    if (previous == null || !IsTickInPhrase(previous.Tick, starPower, inclusiveEnd: false))
+                    {
+                        flags |= NoteFlags.StarPowerStart;
+                    }
+
+                    if (next == null || !IsTickInPhrase(next.Tick, starPower, inclusiveEnd: false))
+                    {
+                        flags |= NoteFlags.StarPowerEnd;
+                    }
+                }
+
+                // Solos
+                if (currentPhrases.TryGetValue(MoonPhrase.Type.Solo, out var solo) && IsTickInPhrase(note.Tick, solo, inclusiveEnd: _inclusiveSoloBoundary))
+                {
+                    flags |= NoteFlags.Solo;
+
+                    if (previous == null || !IsTickInPhrase(previous.Tick, solo, inclusiveEnd: _inclusiveSoloBoundary))
+                    {
+                        flags |= NoteFlags.SoloStart;
+                    }
+
+                    if (next == null || !IsTickInPhrase(next.Tick, solo, inclusiveEnd: _inclusiveSoloBoundary))
+                    {
+                        flags |= NoteFlags.SoloEnd;
+                    }
+                }
+
+                if (flags == NoteFlags.None)
+                {
+                    continue;
+                }
+
+                foreach (var chordNote in note.AllNotes)
+                {
+                    chordNote.ActivateFlag(flags);
+                }
+            }
         }
 
         private List<Phrase> GetPhrases(MoonChart moonChart, ValidatePhraseDelegate? validatePhrase = null)
@@ -314,40 +468,7 @@ namespace YARG.Core.Chart
         {
             var flags = NoteFlags.None;
 
-            var previous = moonNote.PreviousSeperateMoonNote;
-            var next = moonNote.NextSeperateMoonNote;
-
-            // Star power
-            if (currentPhrases.TryGetValue(MoonPhrase.Type.Starpower, out var starPower) && IsEventInPhrase(moonNote, starPower, inclusiveEnd: false))
-            {
-                flags |= NoteFlags.StarPower;
-
-                if (previous == null || !IsEventInPhrase(previous, starPower, inclusiveEnd: false))
-                {
-                    flags |= NoteFlags.StarPowerStart;
-                }
-
-                if (next == null || !IsEventInPhrase(next, starPower, inclusiveEnd: false))
-                {
-                    flags |= NoteFlags.StarPowerEnd;
-                }
-            }
-
-            // Solos
-            if (currentPhrases.TryGetValue(MoonPhrase.Type.Solo, out var solo) && IsEventInPhrase(moonNote, solo, inclusiveEnd: _inclusiveSoloBoundary))
-            {
-                flags |= NoteFlags.Solo;
-
-                if (previous == null || !IsEventInPhrase(previous, solo, inclusiveEnd: _inclusiveSoloBoundary))
-                {
-                    flags |= NoteFlags.SoloStart;
-                }
-
-                if (next == null || !IsEventInPhrase(next, solo, inclusiveEnd: _inclusiveSoloBoundary))
-                {
-                    flags |= NoteFlags.SoloEnd;
-                }
-            }
+            // Star power and solos are flagged by SetPhraseFlags, on the notes as they end up
 
             // Big Rock Ending
             // End-inclusive: a note charted on the exact tick where the BRE ends is still
@@ -359,7 +480,7 @@ namespace YARG.Core.Chart
             }
 
             // Coda End (this one is weird because creating a MoonPhrase from text events seems hard so we set the flag
-            // in postproc)
+            // in postproc). When the note snaps or is left out, SetCodaEndFlags flags the chord it ends up in instead
             if ((moonNote.flags & MoonNote.Flags.CodaEnd) != 0)
             {
                 flags |= NoteFlags.CodaEnd;
@@ -395,13 +516,10 @@ namespace YARG.Core.Chart
                     currentParent.AddChildNote(note);
                     return;
                 }
-                else if ((note.Tick - currentParent.Tick) <= _settings.NoteSnapThreshold)
+                else if (SnapsIntoChord(note.Tick, currentParent.Tick))
                 {
-                    // Chord needs to be snapped, copy values
-                    note.CopyValuesFrom(currentParent);
-
                     note.PreviousNote = previousParent;
-                    currentParent.AddChildNote(note);
+                    currentParent.SnapNote(note, GetLengthInTime(currentParent.Time, currentParent.Tick, note.TickLength));
                     return;
                 }
             }
@@ -421,6 +539,26 @@ namespace YARG.Core.Chart
             }
 
             notes.Add(note);
+        }
+
+        private long GetNoteSnapThreshold(GameMode mode)
+        {
+            if (_settings.NoteSnapThreshold > ParseSettings.SETTING_DEFAULT)
+            {
+                return _settings.NoteSnapThreshold;
+            }
+
+            // Rock Band snaps no drum notes
+            bool isDrums = mode is GameMode.FourLaneDrums or GameMode.FiveLaneDrums or GameMode.EliteDrums;
+            return _snapsNotesByDefault && !isDrums ? DEFAULT_NOTE_SNAP_THRESHOLD : 0;
+        }
+
+        /// <summary>
+        /// Whether a note at the given tick snaps into the chord at an earlier tick.
+        /// </summary>
+        private bool SnapsIntoChord(uint tick, uint chordTick)
+        {
+            return tick != chordTick && tick - chordTick <= _maxSnapDistance;
         }
 
         private double GetLengthInTime(double startTime, uint tick, uint tickLength)
@@ -478,14 +616,19 @@ namespace YARG.Core.Chart
                 return false;
             }
 
+            return IsTickInPhrase(songObj.tick, phrase, inclusiveEnd);
+        }
+
+        private static bool IsTickInPhrase(uint tick, MoonPhrase phrase, bool inclusiveEnd)
+        {
             // Ensure 0-length phrases still take effect
             // (e.g. the SP phrases at the end of ExileLord - Hellidox)
             if (phrase.length == 0)
-                return songObj.tick == phrase.tick;
+                return tick == phrase.tick;
 
             return inclusiveEnd
-                ? phrase.tick <= songObj.tick && songObj.tick <= (phrase.tick + phrase.length)
-                : phrase.tick <= songObj.tick && songObj.tick <  (phrase.tick + phrase.length);
+                ? phrase.tick <= tick && tick <= (phrase.tick + phrase.length)
+                : phrase.tick <= tick && tick <  (phrase.tick + phrase.length);
         }
 
         // REMOVED: IsNoteClosestToEndOfPhrase
