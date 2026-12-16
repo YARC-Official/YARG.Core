@@ -19,8 +19,11 @@ namespace YARG.Core.Engine.Keys
 
         public KeysEngineParameters(HitWindowSettings hitWindow, int maxMultiplier, double spWhammyBuffer,
             double sustainDropLeniency, float[] starMultiplierThresholds, float[] soloBonusStarMultiplierThresholds, double chordStaggerWindow, double fatFingerWindow,
-            bool noStarPowerOverlap, bool enableLanes, bool releaseKeysCanHitNotes = false)
-            : base(hitWindow, maxMultiplier, spWhammyBuffer, sustainDropLeniency, starMultiplierThresholds, soloBonusStarMultiplierThresholds, enableLanes)
+            bool noStarPowerOverlap, bool enableLanes, bool releaseKeysCanHitNotes = false, bool starPowerEnabled = true,
+            bool noteScoreScalesWithAccuracy = false, double fullPointHitWindow = DEFAULT_FULL_POINT_HIT_WINDOW,
+            double minimumHitScoreMultiplier = DEFAULT_MINIMUM_HIT_SCORE_MULTIPLIER)
+            : base(hitWindow, maxMultiplier, spWhammyBuffer, sustainDropLeniency, starMultiplierThresholds, soloBonusStarMultiplierThresholds,
+                enableLanes, starPowerEnabled, noteScoreScalesWithAccuracy, fullPointHitWindow, minimumHitScoreMultiplier)
         {
             ChordStaggerWindow = chordStaggerWindow;
             FatFingerWindow = fatFingerWindow;
