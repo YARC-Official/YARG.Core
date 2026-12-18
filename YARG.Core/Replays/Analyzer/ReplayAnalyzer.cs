@@ -169,7 +169,6 @@ namespace YARG.Core.Replays.Analyzer
         {
             var engines = new List<BaseEngine>();
             var manager = new EngineManager();
-            double maxTime = 0;
             var results = new List<AnalysisResult>();
             foreach (var frame in frames)
             {
@@ -191,15 +190,29 @@ namespace YARG.Core.Replays.Analyzer
                 engines.Add(engine);
                 engine.SetSpeed(frame.EngineParameters.SongSpeed);
                 engine.Reset();
+            }
 
-                maxTime = _replayLength;
-                if (frame.Inputs.Length > 0)
+            // Live stats are snapshotted in the same frame the song ends, at engine time
+            // ReplayLength + InputCalibration (calibration is applied negatively; see
+            // BasePlayer.UpdateInputs). End each re-simulation at that same per-player
+            // time so endpoint-sensitive stats (e.g. TimeInStarPower while SP is active)
+            // are comparable. Explicit update times (tests) are used as-is.
+            var endTimes = new double[frames.Count];
+            double maxTime = 0;
+            for (int i = 0; i < frames.Count; i++)
+            {
+                double end = double.PositiveInfinity;
+                if (updateTimes == null)
                 {
-                    double last = frame.Inputs[^1].Time;
-                    if (last > maxTime)
-                    {
-                        maxTime = last;
-                    }
+                    end = _replayLength > 0
+                        ? _replayLength - frames[i].Profile.InputCalibrationSeconds
+                        : (frames[i].Inputs.Length > 0 ? frames[i].Inputs[^1].Time : 0);
+                }
+
+                endTimes[i] = end;
+                if (end > maxTime)
+                {
+                    maxTime = end;
                 }
             }
 
@@ -210,20 +223,25 @@ namespace YARG.Core.Replays.Analyzer
             int[] currentInput = new int[engines.Count];
             foreach (var time in updateTimes ?? GenerateFrameTimes(-2, maxTime))
             {
-                for (var i = 0;i < engines.Count; i++) {
+                for (var i = 0; i < engines.Count; i++)
+                {
+                    double target = Math.Min(time, endTimes[i]);
                     for (; currentInput[i] < frames[i].Inputs.Length; currentInput[i]++)
                     {
                         var input = frames[i].Inputs[currentInput[i]];
-                        if (input.Time > time)
+                        if (input.Time > target)
                         {
                             break;
                         }
                         // TODO: Consider running this through EngineManager as well
                         engines[i].QueueInput(ref input);
                     }
-                }
 
-                manager.UpdateEngines(time);
+                    if (target > engines[i].CurrentTime)
+                    {
+                        engines[i].Update(target);
+                    }
+                }
             }
 
             for (var i = 0; i < frames.Count; i++)
