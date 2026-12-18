@@ -266,11 +266,27 @@ namespace YARG.Core.Engine
             //_noFail = false; There should be no instance where we want to reset this
         }
 
-        public void UpdateEngines(double time)
+        /// <summary>
+        /// Updates every engine to the input time, with the same two passes as gameplay: unison bonuses
+        /// first (see <see cref="AwardUnisonBonuses"/>), then every engine up to the time. Inputs must
+        /// already be queued.
+        /// </summary>
+        public void UpdateEngines(double inputTime)
         {
+            AwardUnisonBonuses(inputTime, UpdateEngineToInputTime);
+
             foreach (var engine in _allEngines)
             {
-                engine.UpdateEngine(time);
+                UpdateEngineToInputTime(engine, inputTime);
+            }
+        }
+
+        private static void UpdateEngineToInputTime(EngineContainer engine, double inputTime)
+        {
+            double engineTime = inputTime + engine.InputCalibration;
+            if (engineTime >= engine.BaseEngine.CurrentTime)
+            {
+                engine.UpdateEngine(engineTime);
             }
         }
 
