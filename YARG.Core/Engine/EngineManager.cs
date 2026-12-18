@@ -30,10 +30,13 @@ namespace YARG.Core.Engine
             public    List<UnisonPhrase>     UnisonPhrases           { get; }
             public    ChartStarPowerPresence StarPowerPresenceStatus { get; protected set; }
             public    RockMeterPreset        RockMeterPreset         { get; }
-            public    double                 InputCalibration        { get; internal set; }
+            public    double                 EngineTimeOffset        { get; internal set; }
             protected List<EngineCommand>    SentCommands = new();
             private   int                    CommandCount => SentCommands.Count;
             protected EngineManager          EngineManager;
+
+            public double ToEngineTime(double inputTime) => inputTime + EngineTimeOffset;
+            public double ToInputTime(double engineTime) => engineTime - EngineTimeOffset;
 
             protected void OnStarPowerStatus(bool active)
             {
@@ -205,7 +208,7 @@ namespace YARG.Core.Engine
             var engineContainer = new EngineContainer<TNoteType, TEngineParams, TEngineStats>(engine,
                 instrumentDifficulty, harmonyIndex, chart, _nextEngineIndex++, this, rockMeterPreset)
             {
-                InputCalibration = inputCalibration,
+                EngineTimeOffset = inputCalibration,
             };
 
             // _previousHappiness = rockMeterPreset.StartingHappiness;
@@ -273,7 +276,7 @@ namespace YARG.Core.Engine
 
         private static void UpdateEngineToInputTime(EngineContainer engine, double inputTime)
         {
-            engine.UpdateEngine(inputTime + engine.InputCalibration);
+            engine.UpdateEngine(engine.ToEngineTime(inputTime));
         }
 
         public enum EngineCommandType

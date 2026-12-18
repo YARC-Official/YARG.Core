@@ -165,7 +165,7 @@ namespace YARG.Core.Replays.Analyzer
             return replayResults.ToArray();
         }
 
-        private static double GetInputCalibration(ReplayFrame frame) => -frame.Profile.InputCalibrationSeconds;
+        private static double GetEngineTimeOffset(ReplayFrame frame) => -frame.Profile.InputCalibrationSeconds;
 
         private sealed class PlayerPlayback
         {
@@ -174,7 +174,7 @@ namespace YARG.Core.Replays.Analyzer
 
             public BaseEngine Engine => Container.BaseEngine;
 
-            public double EndInputTime => _endEngineTime - Container.InputCalibration;
+            public double EndInputTime => Container.ToInputTime(_endEngineTime);
 
             private readonly double _endEngineTime;
             private          int    _nextInputIndex;
@@ -188,7 +188,7 @@ namespace YARG.Core.Replays.Analyzer
 
             public void PlayUntil(double inputTime)
             {
-                double engineTime = Math.Min(inputTime + Container.InputCalibration, _endEngineTime);
+                double engineTime = Math.Min(Container.ToEngineTime(inputTime), _endEngineTime);
                 QueueInputsUntil(engineTime);
 
                 if (engineTime > Engine.CurrentTime)
@@ -219,9 +219,12 @@ namespace YARG.Core.Replays.Analyzer
             bool stopAtReplayEnd = updateTimes == null;
 
             var playbacks = new List<PlayerPlayback>();
+            var playbacksByContainer = new Dictionary<EngineManager.EngineContainer, PlayerPlayback>();
             foreach (var frame in frames)
             {
-                playbacks.Add(StartPlayback(frame, manager, stopAtReplayEnd));
+                var playback = StartPlayback(frame, manager, stopAtReplayEnd);
+                playbacks.Add(playback);
+                playbacksByContainer.Add(playback.Container, playback);
             }
 
             manager.InitializeHappiness(_replayData.NoFail);
@@ -231,13 +234,7 @@ namespace YARG.Core.Replays.Analyzer
 
             void PlayUnisonParticipantUntil(EngineManager.EngineContainer container, double decisionTime)
             {
-                foreach (var playback in playbacks)
-                {
-                    if (playback.Container == container)
-                    {
-                        playback.PlayUntil(decisionTime);
-                    }
-                }
+                playbacksByContainer[container].PlayUntil(decisionTime);
             }
 
             foreach (var time in updateTimes ?? GenerateFrameTimes(-2, GetLastEndInputTime(playbacks)))
@@ -277,17 +274,17 @@ namespace YARG.Core.Replays.Analyzer
             double endEngineTime = double.PositiveInfinity;
             if (stopAtReplayEnd)
             {
-                endEngineTime = GetEndEngineTime(frame);
+                endEngineTime = GetEndEngineTime(frame, container);
             }
 
             return new PlayerPlayback(frame, container, endEngineTime);
         }
 
-        private double GetEndEngineTime(ReplayFrame frame)
+        private double GetEndEngineTime(ReplayFrame frame, EngineManager.EngineContainer container)
         {
             if (_replayLength > 0)
             {
-                return _replayLength + GetInputCalibration(frame);
+                return container.ToEngineTime(_replayLength);
             }
 
             if (frame.Inputs.Length > 0)
@@ -328,13 +325,13 @@ namespace YARG.Core.Replays.Analyzer
                 harmonyIndex: vocal.RegistrationIndex,
                 chart: _chart,
                 rockMeterPreset: rockMeter,
-                inputCalibration: GetInputCalibration(frame));
+                inputCalibration: GetEngineTimeOffset(frame));
         }
 
         private EngineManager.EngineContainer RegisterEngine(BaseEngine engine, EngineManager manager, ReplayFrame frame)
         {
             var profile = frame.Profile;
-            double inputCalibration = GetInputCalibration(frame);
+            double engineTimeOffset = GetEngineTimeOffset(frame);
             var rockMeterPreset = _replayData.GetRockMeterPreset(frame.Profile.RockMeterPreset)
                 ?? RockMeterPreset.Normal;
             switch (frame.Profile.GameMode)
@@ -350,7 +347,7 @@ namespace YARG.Core.Replays.Analyzer
                         instrumentDifficulty: notes,
                         chart: _chart,
                         rockMeterPreset: rockMeterPreset,
-                        inputCalibration: inputCalibration);
+                        inputCalibration: engineTimeOffset);
                 }
                 case GameMode.SixFretGuitar:
                 {
@@ -363,7 +360,7 @@ namespace YARG.Core.Replays.Analyzer
                         instrumentDifficulty: notes,
                         chart: _chart,
                         rockMeterPreset: rockMeterPreset,
-                        inputCalibration: inputCalibration);
+                        inputCalibration: engineTimeOffset);
                 }
                 case GameMode.FourLaneDrums:
                 case GameMode.FiveLaneDrums:
@@ -378,7 +375,7 @@ namespace YARG.Core.Replays.Analyzer
                         instrumentDifficulty: notes,
                         chart: _chart,
                         rockMeterPreset: rockMeterPreset,
-                        inputCalibration: inputCalibration);
+                        inputCalibration: engineTimeOffset);
                 }
                 case GameMode.ProKeys:
                 {
@@ -393,7 +390,7 @@ namespace YARG.Core.Replays.Analyzer
                             instrumentDifficulty: notes,
                             chart: _chart,
                             rockMeterPreset: rockMeterPreset,
-                            inputCalibration: inputCalibration);
+                            inputCalibration: engineTimeOffset);
                     }
 
                     // Five-Lane Keys
@@ -405,7 +402,7 @@ namespace YARG.Core.Replays.Analyzer
                         instrumentDifficulty: fiveLaneNotes,
                         chart: _chart,
                         rockMeterPreset: rockMeterPreset,
-                        inputCalibration: inputCalibration);
+                        inputCalibration: engineTimeOffset);
                 }
                 default:
                     throw new InvalidOperationException("Game mode not configured!");

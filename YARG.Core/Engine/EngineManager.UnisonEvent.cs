@@ -18,7 +18,7 @@ namespace YARG.Core.Engine
             public int                           PartCount           => ParticipantToPhrase.Count;
             public int                           SuccessCount        => _successfulParticipants.Count;
 
-            public bool                          Decided             { get; private set; }
+            internal bool                        Decided             { get; private set; }
 
             public Dictionary<int, UnisonPhrase> ParticipantToPhrase { get; }
 
@@ -53,7 +53,7 @@ namespace YARG.Core.Engine
 
             public bool EveryoneSucceeded => SuccessCount == PartCount;
 
-            public void MarkDecided()
+            internal void MarkDecided()
             {
                 Decided = true;
             }
@@ -414,7 +414,7 @@ namespace YARG.Core.Engine
                 }
 
                 double latestHitEngineTime = phrase.TimeEnd + engineContainer.BaseEngine.LatestHitOffset;
-                double latestHitInputTime = latestHitEngineTime - engineContainer.InputCalibration;
+                double latestHitInputTime = engineContainer.ToInputTime(latestHitEngineTime);
                 decisionTime = Math.Max(decisionTime, latestHitInputTime);
             }
 
