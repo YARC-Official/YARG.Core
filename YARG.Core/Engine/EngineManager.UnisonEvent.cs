@@ -20,9 +20,9 @@ namespace YARG.Core.Engine
 
             /// <summary>
             /// Whether the outcome has been decided. That happens once every participant's engine
-            /// has reached the unison's resolve time (see <see cref="GetUnisonResolveTime"/>).
+            /// has been brought up to the unison's decision time (see <see cref="AwardUnisonBonuses"/>).
             /// </summary>
-            public bool                          Resolved            { get; private set; }
+            public bool                          Decided             { get; private set; }
 
             public Dictionary<int, UnisonPhrase> ParticipantToPhrase { get; }
 
@@ -58,15 +58,15 @@ namespace YARG.Core.Engine
             /// <summary>
             /// Decides the outcome. Returns true if every participant completed its phrase.
             /// </summary>
-            public bool Resolve()
+            public bool Decide()
             {
-                Resolved = true;
-                return SuccessCount == PartCount;
+                Decided = true;
+                return PartCount > 0 && SuccessCount == PartCount;
             }
 
             public void Reset()
             {
-                Resolved = false;
+                Decided = false;
                 _successfulParticipants.Clear();
             }
         }
@@ -205,7 +205,7 @@ namespace YARG.Core.Engine
             for (int i = _unisonEvents.Count - 1; i >= 0; i--)
             {
                 var unisonEvent = _unisonEvents[i];
-                if (unisonEvent.Resolved)
+                if (unisonEvent.Decided)
                 {
                     // This unison has already passed, don't update it
                     continue;
@@ -218,9 +218,6 @@ namespace YARG.Core.Engine
             }
 
             engineContainer.UnsubscribeFromStarPowerPhraseHit();
-
-            // The others may have been waiting on this player
-            ResolveReachedUnisons();
         }
 
         /// <summary>
@@ -350,7 +347,7 @@ namespace YARG.Core.Engine
                 // so an exact match is impossible even though the phrases have identical times
                 if (phrase.Time <= time && time <= phrase.TimeEnd)
                 {
-                    // The bonus is decided at the unison's resolve time, not now: now depends on
+                    // The bonus is awarded at the unison's decision time, not now: now depends on
                     // which engine happened to be updated first this frame.
                     unison.MarkSuccess(container);
                     return;
@@ -358,62 +355,49 @@ namespace YARG.Core.Engine
             }
         }
 
-        // Extra time before a unison resolves, so players with different input calibrations
-        // (whose engines run at slightly different times) rarely have to wait for each other.
-        private const double UNISON_RESOLVE_MARGIN = 0.1;
-
         /// <summary>
-        /// The engine time at which a unison's outcome is decided and its bonus awarded: after the
-        /// last moment any participant could still hit a note of its phrase. Every participant's
-        /// engine is held there until all of them have reached it, so the bonus lands at the same
-        /// engine time no matter how updates were split into frames (live play and replay analysis
-        /// chunk them differently).
+        /// The input time at which a unison's outcome is decided and its bonus awarded: after the last
+        /// moment any participant could still hit a note of its phrase. Every engine runs at the input time
+        /// plus its player's calibration, so this is one moment shared by all of them.
         /// </summary>
-        private double GetUnisonResolveTime(UnisonEvent unison)
+        private double GetUnisonDecisionTime(UnisonEvent unison)
         {
-            double resolveTime = double.MinValue;
+            double decisionTime = double.MinValue;
             foreach (var engineContainer in _allEngines)
             {
                 if (unison.ParticipantToPhrase.TryGetValue(engineContainer.EngineId, out var phrase))
                 {
-                    resolveTime = Math.Max(resolveTime,
-                        phrase.TimeEnd + engineContainer.BaseEngine.LatestHitOffset);
+                    double lastHitEngineTime = phrase.TimeEnd + engineContainer.BaseEngine.LatestHitOffset;
+                    decisionTime = Math.Max(decisionTime, lastHitEngineTime - engineContainer.InputCalibration);
                 }
             }
 
-            return resolveTime + UNISON_RESOLVE_MARGIN;
-        }
-        private bool HaveAllParticipantsReachedResolveTime(UnisonEvent unison)
-        {
-            double resolveTime = GetUnisonResolveTime(unison);
-            foreach (var engineContainer in _allEngines)
-            {
-                bool isParticipant = unison.ParticipantToPhrase.ContainsKey(engineContainer.EngineId);
-                bool isBehind = engineContainer.BaseEngine.CurrentTime < resolveTime;
-                if (isParticipant && isBehind)
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return decisionTime;
         }
 
-        private void ResolveReachedUnisons()
+        /// <summary>
+        /// Awards the bonus of every unison decided at or before <paramref name="inputTime"/>. Call it
+        /// before updating the engines to <paramref name="inputTime"/>.
+        /// </summary>
+        /// <remarks>
+        /// Before each unison is decided, <paramref name="updateEngine"/> is called for each of its
+        /// participants with the decision time (an input time, like <paramref name="inputTime"/>). So when
+        /// the bonus lands, every participant has played up to exactly that moment and none has played past
+        /// it, no matter how the caller splits time into frames.
+        /// </remarks>
+        public void AwardUnisonBonuses(double inputTime, Action<EngineContainer, double> updateEngine)
         {
-            foreach (var unison in _unisonEvents)
+            while (TryGetNextUndecidedUnison(inputTime, out var unison, out double decisionTime))
             {
-                if (unison.Resolved)
+                foreach (var engineContainer in _allEngines)
                 {
-                    continue;
+                    if (unison.ParticipantToPhrase.ContainsKey(engineContainer.EngineId))
+                    {
+                        updateEngine(engineContainer, decisionTime);
+                    }
                 }
 
-                if (!HaveAllParticipantsReachedResolveTime(unison))
-                {
-                    continue;
-                }
-
-                bool everyoneSucceeded = unison.Resolve();
+                bool everyoneSucceeded = unison.Decide();
                 if (everyoneSucceeded)
                 {
                     YargLogger.LogFormatDebug("Unison phrase ending at time {0} successfully completed by all participants",
@@ -423,73 +407,26 @@ namespace YARG.Core.Engine
             }
         }
 
-        /// <summary>
-        /// The earliest resolve time, at or after the engine's current time, of an unresolved unison
-        /// the engine takes part in.
-        /// </summary>
-        double IEngineUpdateGate.GetUpdateLimit(BaseEngine engine)
+        private bool TryGetNextUndecidedUnison(double inputTime, out UnisonEvent nextUnison, out double nextDecisionTime)
         {
-            // The gate is only set on registered engines
-            var engineContainer = _allEngines.Find(container => container.BaseEngine == engine)!;
-
-            double limit = double.PositiveInfinity;
+            nextUnison = null!;
+            nextDecisionTime = double.PositiveInfinity;
             foreach (var unison in _unisonEvents)
             {
-                if (unison.Resolved)
+                if (unison.Decided)
                 {
                     continue;
                 }
 
-                if (!unison.ParticipantToPhrase.ContainsKey(engineContainer.EngineId))
+                double decisionTime = GetUnisonDecisionTime(unison);
+                if (decisionTime <= inputTime && decisionTime < nextDecisionTime)
                 {
-                    continue;
-                }
-
-                // An engine already past a resolve time (e.g. one registered late) can't be held there
-                double resolveTime = GetUnisonResolveTime(unison);
-                bool isStillAhead = resolveTime >= engine.CurrentTime;
-                if (isStillAhead && resolveTime < limit)
-                {
-                    limit = resolveTime;
+                    nextUnison = unison;
+                    nextDecisionTime = decisionTime;
                 }
             }
 
-            return limit;
-        }
-
-        void IEngineUpdateGate.OnEngineReachedLimit()
-        {
-            ResolveReachedUnisons();
-        }
-
-        /// <summary>
-        /// Brings engines that were held at a unison's resolve time (waiting for another engine)
-        /// up to the time they last asked for. Call after every engine has been updated for a frame.
-        /// </summary>
-        public void UpdateHeldEngines()
-        {
-            // Releasing one engine can resolve a unison that releases another, so repeat until none move
-            bool anyEngineMoved = true;
-            while (anyEngineMoved)
-            {
-                anyEngineMoved = false;
-                foreach (var engineContainer in _allEngines)
-                {
-                    var engine = engineContainer.BaseEngine;
-                    bool isHeld = engine.CurrentTime < engine.RequestedTime;
-                    if (!isHeld)
-                    {
-                        continue;
-                    }
-
-                    double timeBefore = engine.CurrentTime;
-                    engine.Update(engine.RequestedTime);
-                    if (engine.CurrentTime > timeBefore)
-                    {
-                        anyEngineMoved = true;
-                    }
-                }
-            }
+            return nextUnison != null;
         }
 
         private void AwardStarPowerBonus(UnisonEvent unison)

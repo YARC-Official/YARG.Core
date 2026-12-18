@@ -197,72 +197,21 @@ namespace YARG.Core.Engine
         }
 
         /// <summary>
-        /// Lets another engine-wide system (the <see cref="EngineManager"/>) stop this engine at a time
-        /// until other engines catch up to it. See <see cref="IEngineUpdateGate"/>.
-        /// </summary>
-        internal IEngineUpdateGate? UpdateGate { get; set; }
-
-        /// <summary>
-        /// The time most recently passed to <see cref="Update"/>. Ahead of <see cref="CurrentTime"/>
-        /// while the <see cref="UpdateGate"/> is holding this engine.
-        /// </summary>
-        public double RequestedTime { get; private set; } = double.MinValue;
-
-        /// <summary>
         /// How long after a note's time it can still be hit, using the widest hit window.
         /// </summary>
         internal double LatestHitOffset => BaseParameters.HitWindow.GetBackEnd(BaseParameters.HitWindow.MaxWindow);
 
         public void Update(double time)
         {
-            RequestedTime = time;
-
-            if (UpdateGate is null)
-            {
-                UpdateTo(time);
-                return;
-            }
-
-            double limit = UpdateGate.GetUpdateLimit(this);
-            while (limit <= time)
-            {
-                // Run up to the limit only once: frame timing decides how often a held engine is
-                // asked to update, and the result must not depend on it.
-                bool isAlreadyHeldAtLimit = limit < time && CurrentTime >= limit;
-                if (!isAlreadyHeldAtLimit)
-                {
-                    UpdateTo(limit);
-                }
-
-                UpdateGate.OnEngineReachedLimit();
-
-                double nextLimit = UpdateGate.GetUpdateLimit(this);
-                bool isStillHeld = nextLimit <= CurrentTime;
-                if (isStillHeld)
-                {
-                    return;
-                }
-
-                limit = nextLimit;
-            }
-
-            UpdateTo(time);
-        }
-
-        private void UpdateTo(double time)
-        {
             YargLogger.LogFormatTrace("---- Starting update loop with time {0} ----", time);
-
-            // Stopping short of the requested time at a gate leaves later inputs queued on purpose
-            bool isStoppedByGate = time < RequestedTime;
 
             if (!IsBot)
             {
-                ProcessInputs(time, isStoppedByGate);
+                ProcessInputs(time);
             }
 
             // Update to the given time
-            if (InputQueue.Count > 0 && !isStoppedByGate)
+            if (InputQueue.Count > 0)
             {
                 YargLogger.LogWarning("Input queue was not fully cleared!");
             }
@@ -272,18 +221,15 @@ namespace YARG.Core.Engine
             RunEngineLoop(time);
         }
 
-        private void ProcessInputs(double time, bool isStoppedByGate)
+        private void ProcessInputs(double time)
         {
             while (InputQueue.TryPeek(out var input))
             {
                 // Stop here if the inputs are in the future
                 if (input.Time > time)
                 {
-                    if (!isStoppedByGate)
-                    {
-                        YargLogger.LogFormatWarning(
-                            "Queued input is in the future! Time being updated to: {0}, input time: {1}", time, input.Time);
-                    }
+                    YargLogger.LogFormatWarning(
+                        "Queued input is in the future! Time being updated to: {0}, input time: {1}", time, input.Time);
                     break;
                 }
 
@@ -473,7 +419,6 @@ namespace YARG.Core.Engine
 
             CurrentTime = double.MinValue;
             LastUpdateTime = double.MinValue;
-            RequestedTime = double.MinValue;
 
             LastQueuedInputTime = double.MinValue;
 
@@ -750,22 +695,5 @@ namespace YARG.Core.Engine
         {
             PlayerNeedsRevive = false;
         }
-    }
-
-    /// <summary>
-    /// Holds an engine at a time until other engines have caught up to it, so state shared between
-    /// engines is applied at the same engine time no matter how updates are chunked into frames.
-    /// </summary>
-    internal interface IEngineUpdateGate
-    {
-        /// <summary>
-        /// The latest time the engine may be updated to right now. Never earlier than its current time.
-        /// </summary>
-        double GetUpdateLimit(BaseEngine engine);
-
-        /// <summary>
-        /// Called each time an engine has been updated to its limit, which may release it or others.
-        /// </summary>
-        void OnEngineReachedLimit();
     }
 }

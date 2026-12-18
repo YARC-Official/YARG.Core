@@ -8,7 +8,7 @@ using YARG.Core.Game;
 namespace YARG.Core.Engine
 {
     // Tracks and instantiates engines, handles IPC between engines, and events that affect multiple engines
-    public partial class EngineManager : IEngineUpdateGate
+    public partial class EngineManager
     {
         private int                  _nextEngineIndex;
         List<EngineContainer>        _allEngines = new();
@@ -30,6 +30,12 @@ namespace YARG.Core.Engine
             public    List<UnisonPhrase>     UnisonPhrases           { get; }
             public    ChartStarPowerPresence StarPowerPresenceStatus { get; protected set; }
             public    RockMeterPreset        RockMeterPreset         { get; }
+
+            /// <summary>
+            /// Added to the input time to get this engine's time (the player's input calibration, negated).
+            /// </summary>
+            public    double                 InputCalibration        { get; internal set; }
+
             protected List<EngineCommand>    SentCommands = new();
             private   int                    CommandCount => SentCommands.Count;
             protected EngineManager          EngineManager;
@@ -174,16 +180,17 @@ namespace YARG.Core.Engine
 
         public EngineContainer Register<TNoteType, TEngineParams, TEngineStats>(
             BaseEngine<TNoteType, TEngineParams, TEngineStats> engine,
-            InstrumentDifficulty<TNoteType> instrumentDifficulty, SongChart chart, RockMeterPreset rockMeterPreset)
+            InstrumentDifficulty<TNoteType> instrumentDifficulty, SongChart chart, RockMeterPreset rockMeterPreset,
+            double inputCalibration = 0)
             where TNoteType : Note<TNoteType>
             where TEngineParams : BaseEngineParameters
             where TEngineStats : BaseStats, new() =>
-            Register(engine, instrumentDifficulty, 0, chart, rockMeterPreset);
+            Register(engine, instrumentDifficulty, 0, chart, rockMeterPreset, inputCalibration);
 
         public EngineContainer Register<TNoteType, TEngineParams, TEngineStats>(
             BaseEngine<TNoteType, TEngineParams, TEngineStats> engine,
             InstrumentDifficulty<TNoteType> instrumentDifficulty, int harmonyIndex, SongChart chart,
-            RockMeterPreset rockMeterPreset)
+            RockMeterPreset rockMeterPreset, double inputCalibration = 0)
             where TNoteType : Note<TNoteType>
             where TEngineParams : BaseEngineParameters
             where TEngineStats : BaseStats, new()
@@ -201,13 +208,15 @@ namespace YARG.Core.Engine
             }
 
             var engineContainer = new EngineContainer<TNoteType, TEngineParams, TEngineStats>(engine,
-                instrumentDifficulty, harmonyIndex, chart, _nextEngineIndex++, this, rockMeterPreset);
+                instrumentDifficulty, harmonyIndex, chart, _nextEngineIndex++, this, rockMeterPreset)
+            {
+                InputCalibration = inputCalibration,
+            };
 
             // _previousHappiness = rockMeterPreset.StartingHappiness;
 
             _allEngines.Add(engineContainer);
             AddPlayerToUnisons(engineContainer, chart);
-            engine.UpdateGate = this;
             engine.OnCodaStart += CodaStartHandler;
             engine.OnCodaEnd += CodaEndHandler;
 
@@ -280,7 +289,6 @@ namespace YARG.Core.Engine
         {
             RemovePlayerFromUnisons(engineContainer);
             _allEngines.Remove(engineContainer);
-            engineContainer.BaseEngine.UpdateGate = null;
             engineContainer.UnsubscribeFromEvents();
             RecalculateBandState();
 
@@ -298,7 +306,6 @@ namespace YARG.Core.Engine
             foreach (var engine in _allEngines)
             {
                 engine.UnsubscribeFromEvents();
-                engine.BaseEngine.UpdateGate = null;
             }
 
             _allEngines.Clear();

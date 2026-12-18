@@ -166,15 +166,19 @@ namespace YARG.Core.Replays.Analyzer
         }
 
         /// <summary>
+        /// Added to the input time to get this player's engine time, as in BasePlayer.InputCalibration.
+        /// </summary>
+        private static double GetInputCalibration(ReplayFrame frame) => -frame.Profile.InputCalibrationSeconds;
+
+        /// <summary>
         /// The engine time this player's live stats were snapshotted at, so endpoint-sensitive stats
-        /// (e.g. TimeInStarPower while SP is active) are comparable. The song ends at ReplayLength,
-        /// and calibration is applied negatively (see BasePlayer.UpdateInputs).
+        /// (e.g. TimeInStarPower while SP is active) are comparable. The song ends at ReplayLength.
         /// </summary>
         private double GetEndTime(ReplayFrame frame)
         {
             if (_replayLength > 0)
             {
-                return _replayLength - frame.Profile.InputCalibrationSeconds;
+                return _replayLength + GetInputCalibration(frame);
             }
 
             // A replay with no recorded length ends at its last input
@@ -201,7 +205,8 @@ namespace YARG.Core.Replays.Analyzer
                         (VocalsEngineParameters) frame.EngineParameters, VocalEngineConsumer.Analyzer);
                     var rockMeter = _replayData.GetRockMeterPreset(frame.Profile.RockMeterPreset) ?? RockMeterPreset.Normal;
                     engine = vocal.Engine;
-                    manager.Register(vocal.Engine, vocal.RegistrationTrack, vocal.RegistrationIndex, _chart, rockMeter);
+                    manager.Register(vocal.Engine, vocal.RegistrationTrack, vocal.RegistrationIndex, _chart, rockMeter,
+                        GetInputCalibration(frame));
                 }
                 else
                 {
@@ -220,7 +225,7 @@ namespace YARG.Core.Replays.Analyzer
             {
                 double endTime = updateTimes == null ? GetEndTime(frames[i]) : double.PositiveInfinity;
                 endTimes[i] = endTime;
-                maxTime = Math.Max(maxTime, endTime);
+                maxTime = Math.Max(maxTime, endTime - GetInputCalibration(frames[i]));
             }
 
             manager.InitializeHappiness(_replayData.NoFail);
@@ -228,30 +233,37 @@ namespace YARG.Core.Replays.Analyzer
             // Seems like a sensible default?
             _fps = _fps > 0 ? _fps : 60;
             int[] currentInput = new int[engines.Count];
-            foreach (var time in updateTimes ?? GenerateFrameTimes(-2, maxTime))
-            {
-                for (var i = 0; i < engines.Count; i++)
-                {
-                    double target = Math.Min(time, endTimes[i]);
-                    for (; currentInput[i] < frames[i].Inputs.Length; currentInput[i]++)
-                    {
-                        var input = frames[i].Inputs[currentInput[i]];
-                        if (input.Time > target)
-                        {
-                            break;
-                        }
-                        // TODO: Consider running this through EngineManager as well
-                        engines[i].QueueInput(ref input);
-                    }
 
-                    if (target > engines[i].CurrentTime)
+            // Same as BasePlayer.UpdateInputs: queue this player's inputs up to the time, then update its engine
+            void UpdateEngine(int i, double inputTime)
+            {
+                double target = Math.Min(inputTime + GetInputCalibration(frames[i]), endTimes[i]);
+                for (; currentInput[i] < frames[i].Inputs.Length; currentInput[i]++)
+                {
+                    var input = frames[i].Inputs[currentInput[i]];
+                    if (input.Time > target)
                     {
-                        engines[i].Update(target);
+                        break;
                     }
+                    engines[i].QueueInput(ref input);
                 }
 
-                // Same as GameManager does after every frame
-                manager.UpdateHeldEngines();
+                if (target > engines[i].CurrentTime)
+                {
+                    engines[i].Update(target);
+                }
+            }
+
+            // Same two passes as GameManager does every frame
+            foreach (var time in updateTimes ?? GenerateFrameTimes(-2, maxTime))
+            {
+                manager.AwardUnisonBonuses(time,
+                    (container, decisionTime) => UpdateEngine(engines.IndexOf(container.BaseEngine), decisionTime));
+
+                for (var i = 0; i < engines.Count; i++)
+                {
+                    UpdateEngine(i, time);
+                }
             }
 
             for (var i = 0; i < frames.Count; i++)
@@ -281,7 +293,7 @@ namespace YARG.Core.Replays.Analyzer
                         .GetDifficulty(frame.Profile.CurrentDifficulty).Clone();
                     profile.ApplyModifiers(notes, _chart.SyncTrack);
                     // TODO: Implement support for custom RockMeterPresets in replays
-                    manager.Register((GuitarEngine)engine, notes, _chart, rockMeterPreset);
+                    manager.Register((GuitarEngine)engine, notes, _chart, rockMeterPreset, GetInputCalibration(frame));
                     break;
                 }
                 case GameMode.SixFretGuitar:
@@ -290,7 +302,7 @@ namespace YARG.Core.Replays.Analyzer
                     var notes = _chart.GetSixFretPlayableDifficulty(frame.Profile.CurrentInstrument,
                         frame.Profile.CurrentDifficulty, frame.Profile.LeftyFlip).Clone();
                     profile.ApplyModifiers(notes, _chart.SyncTrack);
-                    manager.Register((GuitarEngine)engine, notes, _chart, rockMeterPreset);
+                    manager.Register((GuitarEngine)engine, notes, _chart, rockMeterPreset, GetInputCalibration(frame));
                     break;
                 }
                 case GameMode.FourLaneDrums:
@@ -301,7 +313,7 @@ namespace YARG.Core.Replays.Analyzer
                         .GetDifficulty(profile.CurrentDifficulty).Clone();
                     profile.ApplyModifiers(notes, _chart.SyncTrack);
                     // TODO: Implement support for custom RockMeterPresets in replays
-                    manager.Register((DrumsEngine)engine, notes, _chart, rockMeterPreset);
+                    manager.Register((DrumsEngine)engine, notes, _chart, rockMeterPreset, GetInputCalibration(frame));
                     break;
                 }
                 case GameMode.ProKeys:
@@ -312,7 +324,7 @@ namespace YARG.Core.Replays.Analyzer
                         var notes = _chart.ProKeys.GetDifficulty(profile.CurrentDifficulty).Clone();
                         profile.ApplyModifiers(notes, _chart.SyncTrack);
                         // TODO: Implement support for custom RockMeterPresets in replays
-                        manager.Register((ProKeysEngine)engine, notes, _chart, rockMeterPreset);
+                        manager.Register((ProKeysEngine)engine, notes, _chart, rockMeterPreset, GetInputCalibration(frame));
                         break;
                     }
 
@@ -320,7 +332,7 @@ namespace YARG.Core.Replays.Analyzer
                     var fiveLaneNotes = _chart.GetFiveFretTrack(profile.CurrentInstrument)
                         .GetDifficulty(profile.CurrentDifficulty).Clone();
                     profile.ApplyModifiers(fiveLaneNotes, _chart.SyncTrack);
-                    manager.Register((FiveLaneKeysEngine)engine, fiveLaneNotes, _chart, rockMeterPreset);
+                    manager.Register((FiveLaneKeysEngine)engine, fiveLaneNotes, _chart, rockMeterPreset, GetInputCalibration(frame));
                     break;
                 }
                 default:
