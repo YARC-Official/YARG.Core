@@ -16,9 +16,18 @@ namespace YARG.Core.Engine
             public uint                          Tick                { get; }
             public uint                          TickEnd             { get; }
             public int                           PartCount           => ParticipantToPhrase.Count;
-            public int                           SuccessCount        { get; private set; }
+            public int                           SuccessCount        => _successfulParticipants.Count;
             public bool                          Awarded             { get; set; }
+
+            /// <summary>
+            /// Whether the outcome has been decided. That happens once every participant's engine
+            /// has reached the unison's resolve time (see <see cref="GetUnisonResolveTime"/>).
+            /// </summary>
+            public bool                          Resolved            { get; private set; }
+
             public Dictionary<int, UnisonPhrase> ParticipantToPhrase { get; }
+
+            private readonly HashSet<int> _successfulParticipants = new();
 
             public UnisonEvent(double time, double timeEnd, uint tick, uint tickEnd)
             {
@@ -26,7 +35,6 @@ namespace YARG.Core.Engine
                 TimeEnd = timeEnd;
                 Tick = tick;
                 TickEnd = tickEnd;
-                SuccessCount = 0;
                 Awarded = false;
                 ParticipantToPhrase = new Dictionary<int, UnisonPhrase>();
             }
@@ -39,34 +47,35 @@ namespace YARG.Core.Engine
             public void RemovePlayer(EngineContainer engineContainer)
             {
                 ParticipantToPhrase.Remove(engineContainer.EngineId);
+                _successfulParticipants.Remove(engineContainer.EngineId);
             }
 
-            // Returns true if all players succesfully completed the unison
-            public bool Success(EngineContainer engineContainer)
+            public void MarkSuccess(EngineContainer engineContainer)
             {
-                if (ParticipantToPhrase.ContainsKey(engineContainer.EngineId))
+                if (Resolved || !ParticipantToPhrase.ContainsKey(engineContainer.EngineId))
                 {
-                    YargLogger.LogFormatDebug("Player {0} successfully completed unison ending at time {1}",
-                        engineContainer.EngineId, TimeEnd);
-                    SuccessCount++;
+                    return;
                 }
 
-                if (SuccessCount == ParticipantToPhrase.Count)
-                {
-                    YargLogger.LogFormatDebug("Unison phrase ending at time {0} successfully completed by all participants",
-                        TimeEnd);
-                    return true;
-                }
+                YargLogger.LogFormatDebug("Player {0} successfully completed unison ending at time {1}",
+                    engineContainer.EngineId, TimeEnd);
+                _successfulParticipants.Add(engineContainer.EngineId);
+            }
 
-                // If SuccessCount is ever greater than the number of players, something has gone seriously wrong
-                YargLogger.Assert(SuccessCount <= ParticipantToPhrase.Count, "SuccessCount mismanagement detected");
-                return false;
+            /// <summary>
+            /// Decides the outcome. Returns true if every participant completed its phrase.
+            /// </summary>
+            public bool Resolve()
+            {
+                Resolved = true;
+                return PartCount > 0 && SuccessCount == PartCount;
             }
 
             public void Reset()
             {
                 Awarded = false;
-                SuccessCount = 0;
+                Resolved = false;
+                _successfulParticipants.Clear();
             }
         }
 
@@ -204,7 +213,7 @@ namespace YARG.Core.Engine
             for (int i = _unisonEvents.Count - 1; i >= 0; i--)
             {
                 var unisonEvent = _unisonEvents[i];
-                if (unisonEvent.TimeEnd < engineContainer.BaseEngine.CurrentTime)
+                if (unisonEvent.Resolved)
                 {
                     // This unison has already passed, don't update it
                     continue;
@@ -217,6 +226,9 @@ namespace YARG.Core.Engine
             }
 
             engineContainer.UnsubscribeFromStarPowerPhraseHit();
+
+            // The others may have been waiting on this player
+            ResolveReachedUnisons();
         }
 
         /// <summary>
@@ -346,17 +358,128 @@ namespace YARG.Core.Engine
                 // so an exact match is impossible even though the phrases have identical times
                 if (phrase.Time <= time && time <= phrase.TimeEnd)
                 {
-                    if (unison.Success(container))
-                    {
-                        // Success returned true, so all the other players
-                        // were also successful
-                        YargLogger.LogDebug("EngineManager bonus SP award triggered");
-                        AwardStarPowerBonus(unison);
-                    }
-
+                    // The bonus is decided at the unison's resolve time, not now: now depends on
+                    // which engine happened to be updated first this frame.
+                    unison.MarkSuccess(container);
                     return;
                 }
             }
+        }
+
+        // Extra time before a unison resolves, so players with different input calibrations
+        // (whose engines run at slightly different times) rarely have to wait for each other.
+        private const double UNISON_RESOLVE_MARGIN = 0.1;
+
+        /// <summary>
+        /// The engine time at which a unison's outcome is decided and its bonus awarded: after the
+        /// last moment any participant could still hit a note of its phrase. Every participant's
+        /// engine is held there until all of them have reached it, so the bonus lands at the same
+        /// engine time no matter how updates were split into frames (live play and replay analysis
+        /// chunk them differently).
+        /// </summary>
+        private double GetUnisonResolveTime(UnisonEvent unison)
+        {
+            double resolveTime = double.MinValue;
+            foreach (var engineContainer in _allEngines)
+            {
+                if (unison.ParticipantToPhrase.TryGetValue(engineContainer.EngineId, out var phrase))
+                {
+                    resolveTime = Math.Max(resolveTime,
+                        phrase.TimeEnd + engineContainer.BaseEngine.LatestHitOffset);
+                }
+            }
+
+            return resolveTime + UNISON_RESOLVE_MARGIN;
+        }
+
+        private bool HasReachedResolveTime(UnisonEvent unison, double resolveTime)
+        {
+            foreach (var engineContainer in _allEngines)
+            {
+                if (unison.ParticipantToPhrase.ContainsKey(engineContainer.EngineId) &&
+                    engineContainer.BaseEngine.CurrentTime < resolveTime)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private void ResolveReachedUnisons()
+        {
+            foreach (var unison in _unisonEvents)
+            {
+                if (unison.Resolved || !HasReachedResolveTime(unison, GetUnisonResolveTime(unison)))
+                {
+                    continue;
+                }
+
+                if (unison.Resolve())
+                {
+                    YargLogger.LogFormatDebug("Unison phrase ending at time {0} successfully completed by all participants",
+                        unison.TimeEnd);
+                    AwardStarPowerBonus(unison);
+                }
+            }
+        }
+
+        double IEngineUpdateGate.GetUpdateLimit(BaseEngine engine)
+        {
+            var engineContainer = _allEngines.Find(container => container.BaseEngine == engine);
+            if (engineContainer is null)
+            {
+                return double.PositiveInfinity;
+            }
+
+            double limit = double.PositiveInfinity;
+            foreach (var unison in _unisonEvents)
+            {
+                if (unison.Resolved || !unison.ParticipantToPhrase.ContainsKey(engineContainer.EngineId))
+                {
+                    continue;
+                }
+
+                // An engine already past a resolve time (e.g. one registered late) can't be held there
+                double resolveTime = GetUnisonResolveTime(unison);
+                if (resolveTime >= engine.CurrentTime && resolveTime < limit)
+                {
+                    limit = resolveTime;
+                }
+            }
+
+            return limit;
+        }
+
+        bool IEngineUpdateGate.ReachLimit(BaseEngine engine)
+        {
+            ResolveReachedUnisons();
+            return ((IEngineUpdateGate) this).GetUpdateLimit(engine) > engine.CurrentTime;
+        }
+
+        /// <summary>
+        /// Brings engines that were held at a unison's resolve time (waiting for another engine)
+        /// up to the time they last asked for. Call after every engine has been updated for a frame.
+        /// </summary>
+        public void UpdateHeldEngines()
+        {
+            bool madeProgress;
+            do
+            {
+                madeProgress = false;
+                foreach (var engineContainer in _allEngines)
+                {
+                    var engine = engineContainer.BaseEngine;
+                    if (engine.RequestedTime <= engine.CurrentTime)
+                    {
+                        continue;
+                    }
+
+                    double previousTime = engine.CurrentTime;
+                    engine.Update(engine.RequestedTime);
+                    madeProgress |= engine.CurrentTime > previousTime;
+                }
+            } while (madeProgress);
         }
 
         private void AwardStarPowerBonus(UnisonEvent unison)

@@ -242,6 +242,9 @@ namespace YARG.Core.Replays.Analyzer
                         engines[i].Update(target);
                     }
                 }
+
+                // Same as GameManager does after every frame
+                manager.UpdateHeldEngines();
             }
 
             for (var i = 0; i < frames.Count; i++)

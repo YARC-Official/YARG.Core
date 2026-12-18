@@ -196,7 +196,52 @@ namespace YARG.Core.Engine
             return SyncTrack.TimeToTick(time);
         }
 
+        /// <summary>
+        /// Lets another engine-wide system (the <see cref="EngineManager"/>) stop this engine at a time
+        /// until other engines catch up to it. See <see cref="IEngineUpdateGate"/>.
+        /// </summary>
+        internal IEngineUpdateGate? UpdateGate { get; set; }
+
+        /// <summary>
+        /// The time most recently passed to <see cref="Update"/>. Ahead of <see cref="CurrentTime"/>
+        /// while the <see cref="UpdateGate"/> is holding this engine.
+        /// </summary>
+        public double RequestedTime { get; private set; } = double.MinValue;
+
+        private bool _isHeldByGate;
+
+        /// <summary>
+        /// How long after a note's time it can still be hit, using the widest hit window.
+        /// </summary>
+        internal double LatestHitOffset => BaseParameters.HitWindow.GetBackEnd(BaseParameters.HitWindow.MaxWindow);
+
         public void Update(double time)
+        {
+            RequestedTime = time;
+
+            while (true)
+            {
+                double limit = UpdateGate?.GetUpdateLimit(this) ?? double.PositiveInfinity;
+                double target = Math.Min(time, limit);
+
+                // Once held at the limit, don't re-run the limit's time: frame timing decides how
+                // often a held engine is asked to update, and the result must not depend on it.
+                bool isHeldAtLimit = limit < time && target <= CurrentTime;
+                if (!isHeldAtLimit)
+                {
+                    _isHeldByGate = limit < time;
+                    UpdateTo(target);
+                    _isHeldByGate = false;
+                }
+
+                if (UpdateGate is null || limit > target || !UpdateGate.ReachLimit(this))
+                {
+                    return;
+                }
+            }
+        }
+
+        private void UpdateTo(double time)
         {
             YargLogger.LogFormatTrace("---- Starting update loop with time {0} ----", time);
 
@@ -206,7 +251,7 @@ namespace YARG.Core.Engine
             }
 
             // Update to the given time
-            if (InputQueue.Count > 0)
+            if (InputQueue.Count > 0 && !_isHeldByGate)
             {
                 YargLogger.LogWarning("Input queue was not fully cleared!");
             }
@@ -223,8 +268,11 @@ namespace YARG.Core.Engine
                 // Stop here if the inputs are in the future
                 if (input.Time > time)
                 {
-                    YargLogger.LogFormatWarning(
-                        "Queued input is in the future! Time being updated to: {0}, input time: {1}", time, input.Time);
+                    if (!_isHeldByGate)
+                    {
+                        YargLogger.LogFormatWarning(
+                            "Queued input is in the future! Time being updated to: {0}, input time: {1}", time, input.Time);
+                    }
                     break;
                 }
 
@@ -414,6 +462,7 @@ namespace YARG.Core.Engine
 
             CurrentTime = double.MinValue;
             LastUpdateTime = double.MinValue;
+            RequestedTime = double.MinValue;
 
             LastQueuedInputTime = double.MinValue;
 
@@ -690,5 +739,23 @@ namespace YARG.Core.Engine
         {
             PlayerNeedsRevive = false;
         }
+    }
+
+    /// <summary>
+    /// Holds an engine at a time until other engines have caught up to it, so state shared between
+    /// engines is applied at the same engine time no matter how updates are chunked into frames.
+    /// </summary>
+    internal interface IEngineUpdateGate
+    {
+        /// <summary>
+        /// The latest time the engine may be updated to right now. Never earlier than its current time.
+        /// </summary>
+        double GetUpdateLimit(BaseEngine engine);
+
+        /// <summary>
+        /// Called once the engine has been updated to its limit.
+        /// Returns true if the limit has moved on, so the engine can keep going.
+        /// </summary>
+        bool ReachLimit(BaseEngine engine);
     }
 }

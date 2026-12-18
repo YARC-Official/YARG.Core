@@ -8,7 +8,7 @@ using YARG.Core.Game;
 namespace YARG.Core.Engine
 {
     // Tracks and instantiates engines, handles IPC between engines, and events that affect multiple engines
-    public partial class EngineManager
+    public partial class EngineManager : IEngineUpdateGate
     {
         private int                  _nextEngineIndex;
         List<EngineContainer>        _allEngines = new();
@@ -207,6 +207,7 @@ namespace YARG.Core.Engine
 
             _allEngines.Add(engineContainer);
             AddPlayerToUnisons(engineContainer, chart);
+            engine.UpdateGate = this;
             engine.OnCodaStart += CodaStartHandler;
             engine.OnCodaEnd += CodaEndHandler;
 
@@ -279,6 +280,7 @@ namespace YARG.Core.Engine
         {
             RemovePlayerFromUnisons(engineContainer);
             _allEngines.Remove(engineContainer);
+            engineContainer.BaseEngine.UpdateGate = null;
             engineContainer.UnsubscribeFromEvents();
             RecalculateBandState();
 
@@ -296,6 +298,7 @@ namespace YARG.Core.Engine
             foreach (var engine in _allEngines)
             {
                 engine.UnsubscribeFromEvents();
+                engine.BaseEngine.UpdateGate = null;
             }
 
             _allEngines.Clear();
