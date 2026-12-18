@@ -167,7 +167,123 @@ namespace YARG.Core.Replays.Analyzer
 
         private static double GetInputCalibration(ReplayFrame frame) => -frame.Profile.InputCalibrationSeconds;
 
-        private double GetEndTime(ReplayFrame frame)
+        private sealed class PlayerPlayback
+        {
+            public ReplayFrame                  Frame     { get; }
+            public EngineManager.EngineContainer Container { get; }
+
+            public BaseEngine Engine => Container.BaseEngine;
+
+            public double EndInputTime => _endEngineTime - Container.InputCalibration;
+
+            private readonly double _endEngineTime;
+            private          int    _nextInputIndex;
+
+            public PlayerPlayback(ReplayFrame frame, EngineManager.EngineContainer container, double endEngineTime)
+            {
+                Frame = frame;
+                Container = container;
+                _endEngineTime = endEngineTime;
+            }
+
+            public void PlayUntil(double inputTime)
+            {
+                double engineTime = Math.Min(inputTime + Container.InputCalibration, _endEngineTime);
+                QueueInputsUntil(engineTime);
+
+                if (engineTime > Engine.CurrentTime)
+                {
+                    Engine.Update(engineTime);
+                }
+            }
+
+            private void QueueInputsUntil(double engineTime)
+            {
+                var inputs = Frame.Inputs;
+                for (; _nextInputIndex < inputs.Length; _nextInputIndex++)
+                {
+                    var input = inputs[_nextInputIndex];
+                    if (input.Time > engineTime)
+                    {
+                        break;
+                    }
+                    // TODO: Consider running this through EngineManager as well
+                    Engine.QueueInput(ref input);
+                }
+            }
+        }
+
+        private List<AnalysisResult> RunFrames(List<ReplayFrame> frames, IReadOnlyList<double>? updateTimes)
+        {
+            var manager = new EngineManager();
+            bool stopAtReplayEnd = updateTimes == null;
+
+            var playbacks = new List<PlayerPlayback>();
+            foreach (var frame in frames)
+            {
+                playbacks.Add(StartPlayback(frame, manager, stopAtReplayEnd));
+            }
+
+            manager.InitializeHappiness(_replayData.NoFail);
+
+            // Seems like a sensible default?
+            _fps = _fps > 0 ? _fps : 60;
+
+            void PlayUnisonParticipantUntil(EngineManager.EngineContainer container, double decisionTime)
+            {
+                foreach (var playback in playbacks)
+                {
+                    if (playback.Container == container)
+                    {
+                        playback.PlayUntil(decisionTime);
+                    }
+                }
+            }
+
+            foreach (var time in updateTimes ?? GenerateFrameTimes(-2, GetLastEndInputTime(playbacks)))
+            {
+                manager.AwardUnisonBonuses(time, PlayUnisonParticipantUntil);
+
+                foreach (var playback in playbacks)
+                {
+                    playback.PlayUntil(time);
+                }
+            }
+
+            var results = new List<AnalysisResult>();
+            foreach (var playback in playbacks)
+            {
+                var originalStats = playback.Frame.Stats;
+                var resultStats = playback.Engine.BaseStats;
+                bool passed = IsPassResult(originalStats, resultStats, out string log);
+                results.Add(new AnalysisResult
+                {
+                    Passed = passed,
+                    Frame = playback.Frame,
+                    OriginalStats = originalStats,
+                    ResultStats = resultStats,
+                    StatLog = log,
+                });
+            }
+            return results;
+        }
+
+        private PlayerPlayback StartPlayback(ReplayFrame frame, EngineManager manager, bool stopAtReplayEnd)
+        {
+            var container = CreateAndRegisterEngine(frame, manager);
+            container.BaseEngine.SetSpeed(frame.EngineParameters.SongSpeed);
+            container.BaseEngine.Reset();
+
+            double endEngineTime = double.PositiveInfinity;
+            if (stopAtReplayEnd)
+            {
+                endEngineTime = GetEndEngineTime(frame);
+            }
+
+            return new PlayerPlayback(frame, container, endEngineTime);
+        }
+
+        private double GetEndEngineTime(ReplayFrame frame)
         {
             if (_replayLength > 0)
             {
@@ -182,104 +298,43 @@ namespace YARG.Core.Replays.Analyzer
             return 0;
         }
 
-        private List<AnalysisResult> RunFrames(List<ReplayFrame> frames, IReadOnlyList<double>? updateTimes)
+        private static double GetLastEndInputTime(List<PlayerPlayback> playbacks)
         {
-            var engines = new List<BaseEngine>();
-            var manager = new EngineManager();
-            var results = new List<AnalysisResult>();
-            foreach (var frame in frames)
+            double lastEndInputTime = 0;
+            foreach (var playback in playbacks)
             {
-                BaseEngine engine;
-                if (frame.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals)
-                {
-                    var session = VocalReplaySessionResolver.Resolve(_chart, _replayInfo, frame);
-                    var vocal = VocalEngineFactory.Create(_chart, frame.Profile, session,
-                        (VocalsEngineParameters) frame.EngineParameters, VocalEngineConsumer.Analyzer);
-                    var rockMeter = _replayData.GetRockMeterPreset(frame.Profile.RockMeterPreset) ?? RockMeterPreset.Normal;
-                    engine = vocal.Engine;
-                    manager.Register(
-                        engine: vocal.Engine,
-                        instrumentDifficulty: vocal.RegistrationTrack,
-                        harmonyIndex: vocal.RegistrationIndex,
-                        chart: _chart,
-                        rockMeterPreset: rockMeter,
-                        inputCalibration: GetInputCalibration(frame));
-                }
-                else
-                {
-                    engine = CreateEngine(frame.Profile, frame.EngineParameters);
-                    RegisterEngine(frame.Profile, engine, manager, frame);
-                }
-                engines.Add(engine);
-                engine.SetSpeed(frame.EngineParameters.SongSpeed);
-                engine.Reset();
+                lastEndInputTime = Math.Max(lastEndInputTime, playback.EndInputTime);
             }
 
-            var endTimes = new double[frames.Count];
-            double maxTime = 0;
-            for (int i = 0; i < frames.Count; i++)
-            {
-                double endTime = updateTimes == null ? GetEndTime(frames[i]) : double.PositiveInfinity;
-                endTimes[i] = endTime;
-                maxTime = Math.Max(maxTime, endTime - GetInputCalibration(frames[i]));
-            }
-
-            manager.InitializeHappiness(_replayData.NoFail);
-
-            // Seems like a sensible default?
-            _fps = _fps > 0 ? _fps : 60;
-            int[] currentInput = new int[engines.Count];
-
-            void UpdateEngine(int i, double inputTime)
-            {
-                double target = Math.Min(inputTime + GetInputCalibration(frames[i]), endTimes[i]);
-                for (; currentInput[i] < frames[i].Inputs.Length; currentInput[i]++)
-                {
-                    var input = frames[i].Inputs[currentInput[i]];
-                    if (input.Time > target)
-                    {
-                        break;
-                    }
-                    // TODO: Consider running this through EngineManager as well
-                    engines[i].QueueInput(ref input);
-                }
-
-                if (target > engines[i].CurrentTime)
-                {
-                    engines[i].Update(target);
-                }
-            }
-
-            foreach (var time in updateTimes ?? GenerateFrameTimes(-2, maxTime))
-            {
-                manager.AwardUnisonBonuses(
-                    inputTime: time,
-                    updateEngine: (container, decisionTime) =>
-                        UpdateEngine(engines.IndexOf(container.BaseEngine), decisionTime));
-
-                for (var i = 0; i < engines.Count; i++)
-                {
-                    UpdateEngine(i, time);
-                }
-            }
-
-            for (var i = 0; i < frames.Count; i++)
-            {
-                bool passed = IsPassResult(frames[i].Stats, engines[i].BaseStats, out string log);
-                results.Add(new AnalysisResult
-                {
-                    Passed = passed,
-                    Frame = frames[i],
-                    OriginalStats = frames[i].Stats,
-                    ResultStats = engines[i].BaseStats,
-                    StatLog = log,
-                });
-            }
-            return results;
+            return lastEndInputTime;
         }
 
-        private void RegisterEngine(YargProfile profile, BaseEngine engine, EngineManager manager, ReplayFrame frame)
+        private EngineManager.EngineContainer CreateAndRegisterEngine(ReplayFrame frame, EngineManager manager)
         {
+            bool isVocals = frame.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals;
+            if (!isVocals)
+            {
+                var engine = CreateEngine(frame.Profile, frame.EngineParameters);
+                return RegisterEngine(engine, manager, frame);
+            }
+
+            var session = VocalReplaySessionResolver.Resolve(_chart, _replayInfo, frame);
+            var vocal = VocalEngineFactory.Create(_chart, frame.Profile, session,
+                (VocalsEngineParameters) frame.EngineParameters, VocalEngineConsumer.Analyzer);
+            var rockMeter = _replayData.GetRockMeterPreset(frame.Profile.RockMeterPreset) ?? RockMeterPreset.Normal;
+            return manager.Register(
+                engine: vocal.Engine,
+                instrumentDifficulty: vocal.RegistrationTrack,
+                harmonyIndex: vocal.RegistrationIndex,
+                chart: _chart,
+                rockMeterPreset: rockMeter,
+                inputCalibration: GetInputCalibration(frame));
+        }
+
+        private EngineManager.EngineContainer RegisterEngine(BaseEngine engine, EngineManager manager, ReplayFrame frame)
+        {
+            var profile = frame.Profile;
+            double inputCalibration = GetInputCalibration(frame);
             var rockMeterPreset = _replayData.GetRockMeterPreset(frame.Profile.RockMeterPreset)
                 ?? RockMeterPreset.Normal;
             switch (frame.Profile.GameMode)
@@ -290,13 +345,12 @@ namespace YARG.Core.Replays.Analyzer
                         .GetDifficulty(frame.Profile.CurrentDifficulty).Clone();
                     profile.ApplyModifiers(notes, _chart.SyncTrack);
                     // TODO: Implement support for custom RockMeterPresets in replays
-                    manager.Register(
+                    return manager.Register(
                         engine: (GuitarEngine)engine,
                         instrumentDifficulty: notes,
                         chart: _chart,
                         rockMeterPreset: rockMeterPreset,
-                        inputCalibration: GetInputCalibration(frame));
-                    break;
+                        inputCalibration: inputCalibration);
                 }
                 case GameMode.SixFretGuitar:
                 {
@@ -304,13 +358,12 @@ namespace YARG.Core.Replays.Analyzer
                     var notes = _chart.GetSixFretPlayableDifficulty(frame.Profile.CurrentInstrument,
                         frame.Profile.CurrentDifficulty, frame.Profile.LeftyFlip).Clone();
                     profile.ApplyModifiers(notes, _chart.SyncTrack);
-                    manager.Register(
+                    return manager.Register(
                         engine: (GuitarEngine)engine,
                         instrumentDifficulty: notes,
                         chart: _chart,
                         rockMeterPreset: rockMeterPreset,
-                        inputCalibration: GetInputCalibration(frame));
-                    break;
+                        inputCalibration: inputCalibration);
                 }
                 case GameMode.FourLaneDrums:
                 case GameMode.FiveLaneDrums:
@@ -320,13 +373,12 @@ namespace YARG.Core.Replays.Analyzer
                         .GetDifficulty(profile.CurrentDifficulty).Clone();
                     profile.ApplyModifiers(notes, _chart.SyncTrack);
                     // TODO: Implement support for custom RockMeterPresets in replays
-                    manager.Register(
+                    return manager.Register(
                         engine: (DrumsEngine)engine,
                         instrumentDifficulty: notes,
                         chart: _chart,
                         rockMeterPreset: rockMeterPreset,
-                        inputCalibration: GetInputCalibration(frame));
-                    break;
+                        inputCalibration: inputCalibration);
                 }
                 case GameMode.ProKeys:
                 {
@@ -336,26 +388,24 @@ namespace YARG.Core.Replays.Analyzer
                         var notes = _chart.ProKeys.GetDifficulty(profile.CurrentDifficulty).Clone();
                         profile.ApplyModifiers(notes, _chart.SyncTrack);
                         // TODO: Implement support for custom RockMeterPresets in replays
-                        manager.Register(
+                        return manager.Register(
                             engine: (ProKeysEngine)engine,
                             instrumentDifficulty: notes,
                             chart: _chart,
                             rockMeterPreset: rockMeterPreset,
-                            inputCalibration: GetInputCalibration(frame));
-                        break;
+                            inputCalibration: inputCalibration);
                     }
 
                     // Five-Lane Keys
                     var fiveLaneNotes = _chart.GetFiveFretTrack(profile.CurrentInstrument)
                         .GetDifficulty(profile.CurrentDifficulty).Clone();
                     profile.ApplyModifiers(fiveLaneNotes, _chart.SyncTrack);
-                    manager.Register(
+                    return manager.Register(
                         engine: (FiveLaneKeysEngine)engine,
                         instrumentDifficulty: fiveLaneNotes,
                         chart: _chart,
                         rockMeterPreset: rockMeterPreset,
-                        inputCalibration: GetInputCalibration(frame));
-                    break;
+                        inputCalibration: inputCalibration);
                 }
                 default:
                     throw new InvalidOperationException("Game mode not configured!");
