@@ -208,8 +208,6 @@ namespace YARG.Core.Engine
         /// </summary>
         public double RequestedTime { get; private set; } = double.MinValue;
 
-        private bool _isHeldByGate;
-
         /// <summary>
         /// How long after a note's time it can still be hit, using the widest hit window.
         /// </summary>
@@ -219,39 +217,52 @@ namespace YARG.Core.Engine
         {
             RequestedTime = time;
 
-            while (true)
+            if (UpdateGate is null)
             {
-                double limit = UpdateGate?.GetUpdateLimit(this) ?? double.PositiveInfinity;
-                double target = Math.Min(time, limit);
+                UpdateTo(time);
+                return;
+            }
 
-                // Once held at the limit, don't re-run the limit's time: frame timing decides how
-                // often a held engine is asked to update, and the result must not depend on it.
-                bool isHeldAtLimit = limit < time && target <= CurrentTime;
-                if (!isHeldAtLimit)
+            double limit = UpdateGate.GetUpdateLimit(this);
+            while (limit <= time)
+            {
+                // Run up to the limit only once: frame timing decides how often a held engine is
+                // asked to update, and the result must not depend on it.
+                bool isAlreadyHeldAtLimit = limit < time && CurrentTime >= limit;
+                if (!isAlreadyHeldAtLimit)
                 {
-                    _isHeldByGate = limit < time;
-                    UpdateTo(target);
-                    _isHeldByGate = false;
+                    UpdateTo(limit);
                 }
 
-                if (UpdateGate is null || limit > target || !UpdateGate.ReachLimit(this))
+                UpdateGate.OnEngineReachedLimit();
+
+                double nextLimit = UpdateGate.GetUpdateLimit(this);
+                bool isStillHeld = nextLimit <= CurrentTime;
+                if (isStillHeld)
                 {
                     return;
                 }
+
+                limit = nextLimit;
             }
+
+            UpdateTo(time);
         }
 
         private void UpdateTo(double time)
         {
             YargLogger.LogFormatTrace("---- Starting update loop with time {0} ----", time);
 
+            // Stopping short of the requested time at a gate leaves later inputs queued on purpose
+            bool isStoppedByGate = time < RequestedTime;
+
             if (!IsBot)
             {
-                ProcessInputs(time);
+                ProcessInputs(time, isStoppedByGate);
             }
 
             // Update to the given time
-            if (InputQueue.Count > 0 && !_isHeldByGate)
+            if (InputQueue.Count > 0 && !isStoppedByGate)
             {
                 YargLogger.LogWarning("Input queue was not fully cleared!");
             }
@@ -261,14 +272,14 @@ namespace YARG.Core.Engine
             RunEngineLoop(time);
         }
 
-        private void ProcessInputs(double time)
+        private void ProcessInputs(double time, bool isStoppedByGate)
         {
             while (InputQueue.TryPeek(out var input))
             {
                 // Stop here if the inputs are in the future
                 if (input.Time > time)
                 {
-                    if (!_isHeldByGate)
+                    if (!isStoppedByGate)
                     {
                         YargLogger.LogFormatWarning(
                             "Queued input is in the future! Time being updated to: {0}, input time: {1}", time, input.Time);
@@ -753,9 +764,8 @@ namespace YARG.Core.Engine
         double GetUpdateLimit(BaseEngine engine);
 
         /// <summary>
-        /// Called once the engine has been updated to its limit.
-        /// Returns true if the limit has moved on, so the engine can keep going.
+        /// Called each time an engine has been updated to its limit, which may release it or others.
         /// </summary>
-        bool ReachLimit(BaseEngine engine);
+        void OnEngineReachedLimit();
     }
 }

@@ -165,6 +165,27 @@ namespace YARG.Core.Replays.Analyzer
             return replayResults.ToArray();
         }
 
+        /// <summary>
+        /// The engine time this player's live stats were snapshotted at, so endpoint-sensitive stats
+        /// (e.g. TimeInStarPower while SP is active) are comparable. The song ends at ReplayLength,
+        /// and calibration is applied negatively (see BasePlayer.UpdateInputs).
+        /// </summary>
+        private double GetEndTime(ReplayFrame frame)
+        {
+            if (_replayLength > 0)
+            {
+                return _replayLength - frame.Profile.InputCalibrationSeconds;
+            }
+
+            // A replay with no recorded length ends at its last input
+            if (frame.Inputs.Length > 0)
+            {
+                return frame.Inputs[^1].Time;
+            }
+
+            return 0;
+        }
+
         private List<AnalysisResult> RunFrames(List<ReplayFrame> frames, IReadOnlyList<double>? updateTimes)
         {
             var engines = new List<BaseEngine>();
@@ -192,28 +213,14 @@ namespace YARG.Core.Replays.Analyzer
                 engine.Reset();
             }
 
-            // Live stats are snapshotted in the same frame the song ends, at engine time
-            // ReplayLength + InputCalibration (calibration is applied negatively; see
-            // BasePlayer.UpdateInputs). End each re-simulation at that same per-player
-            // time so endpoint-sensitive stats (e.g. TimeInStarPower while SP is active)
-            // are comparable. Explicit update times (tests) are used as-is.
+            // Explicit update times (tests) are used as-is, so they never stop an engine early
             var endTimes = new double[frames.Count];
             double maxTime = 0;
             for (int i = 0; i < frames.Count; i++)
             {
-                double end = double.PositiveInfinity;
-                if (updateTimes == null)
-                {
-                    end = _replayLength > 0
-                        ? _replayLength - frames[i].Profile.InputCalibrationSeconds
-                        : (frames[i].Inputs.Length > 0 ? frames[i].Inputs[^1].Time : 0);
-                }
-
-                endTimes[i] = end;
-                if (end > maxTime)
-                {
-                    maxTime = end;
-                }
+                double endTime = updateTimes == null ? GetEndTime(frames[i]) : double.PositiveInfinity;
+                endTimes[i] = endTime;
+                maxTime = Math.Max(maxTime, endTime);
             }
 
             manager.InitializeHappiness(_replayData.NoFail);
