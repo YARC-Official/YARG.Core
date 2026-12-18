@@ -196,9 +196,6 @@ namespace YARG.Core.Engine
             return SyncTrack.TimeToTick(time);
         }
 
-        /// <summary>
-        /// How long after a note's time it can still be hit, using the widest hit window.
-        /// </summary>
         internal double LatestHitOffset => BaseParameters.HitWindow.GetBackEnd(BaseParameters.HitWindow.MaxWindow);
 
         public void Update(double time)

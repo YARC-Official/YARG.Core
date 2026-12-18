@@ -18,10 +18,6 @@ namespace YARG.Core.Engine
             public int                           PartCount           => ParticipantToPhrase.Count;
             public int                           SuccessCount        => _successfulParticipants.Count;
 
-            /// <summary>
-            /// Whether the outcome has been decided. That happens once every participant's engine
-            /// has been brought up to the unison's decision time (see <see cref="AwardUnisonBonuses"/>).
-            /// </summary>
             public bool                          Decided             { get; private set; }
 
             public Dictionary<int, UnisonPhrase> ParticipantToPhrase { get; }
@@ -55,9 +51,6 @@ namespace YARG.Core.Engine
                 _successfulParticipants.Add(engineContainer.EngineId);
             }
 
-            /// <summary>
-            /// Decides the outcome. Returns true if every participant completed its phrase.
-            /// </summary>
             public bool Decide()
             {
                 Decided = true;
@@ -347,19 +340,12 @@ namespace YARG.Core.Engine
                 // so an exact match is impossible even though the phrases have identical times
                 if (phrase.Time <= time && time <= phrase.TimeEnd)
                 {
-                    // The bonus is awarded at the unison's decision time, not now: now depends on
-                    // which engine happened to be updated first this frame.
                     unison.MarkSuccess(container);
                     return;
                 }
             }
         }
 
-        /// <summary>
-        /// The input time at which a unison's outcome is decided and its bonus awarded: after the last
-        /// moment any participant could still hit a note of its phrase. Every engine runs at the input time
-        /// plus its player's calibration, so this is one moment shared by all of them.
-        /// </summary>
         private double GetUnisonDecisionTime(UnisonEvent unison)
         {
             double decisionTime = double.MinValue;
@@ -375,20 +361,12 @@ namespace YARG.Core.Engine
             return decisionTime;
         }
 
-        /// <summary>
-        /// Awards the bonus of every unison decided at or before <paramref name="inputTime"/>. Call it
-        /// before updating the engines to <paramref name="inputTime"/>.
-        /// </summary>
-        /// <remarks>
-        /// Before each unison is decided, <paramref name="updateEngine"/> is called for each of its
-        /// participants with the decision time (an input time, like <paramref name="inputTime"/>). So when
-        /// the bonus lands, every participant has played up to exactly that moment and none has played past
-        /// it, no matter how the caller splits time into frames.
-        /// </remarks>
         public void AwardUnisonBonuses(double inputTime, Action<EngineContainer, double> updateEngine)
         {
-            while (TryGetNextUndecidedUnison(inputTime, out var unison, out double decisionTime))
+            var unison = GetNextUnisonDecidedBy(inputTime);
+            while (unison != null)
             {
+                double decisionTime = GetUnisonDecisionTime(unison);
                 foreach (var engineContainer in _allEngines)
                 {
                     if (unison.ParticipantToPhrase.ContainsKey(engineContainer.EngineId))
@@ -404,29 +382,29 @@ namespace YARG.Core.Engine
                         unison.TimeEnd);
                     AwardStarPowerBonus(unison);
                 }
+
+                unison = GetNextUnisonDecidedBy(inputTime);
             }
         }
 
-        private bool TryGetNextUndecidedUnison(double inputTime, out UnisonEvent nextUnison, out double nextDecisionTime)
+        private UnisonEvent? GetNextUnisonDecidedBy(double inputTime)
         {
-            nextUnison = null!;
-            nextDecisionTime = double.PositiveInfinity;
+            UnisonEvent? nextUnison = null;
             foreach (var unison in _unisonEvents)
             {
-                if (unison.Decided)
+                bool isDecidedBy = !unison.Decided && GetUnisonDecisionTime(unison) <= inputTime;
+                if (!isDecidedBy)
                 {
                     continue;
                 }
 
-                double decisionTime = GetUnisonDecisionTime(unison);
-                if (decisionTime <= inputTime && decisionTime < nextDecisionTime)
+                if (nextUnison == null || GetUnisonDecisionTime(unison) < GetUnisonDecisionTime(nextUnison))
                 {
                     nextUnison = unison;
-                    nextDecisionTime = decisionTime;
                 }
             }
 
-            return nextUnison != null;
+            return nextUnison;
         }
 
         private void AwardStarPowerBonus(UnisonEvent unison)

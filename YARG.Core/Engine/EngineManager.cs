@@ -30,12 +30,7 @@ namespace YARG.Core.Engine
             public    List<UnisonPhrase>     UnisonPhrases           { get; }
             public    ChartStarPowerPresence StarPowerPresenceStatus { get; protected set; }
             public    RockMeterPreset        RockMeterPreset         { get; }
-
-            /// <summary>
-            /// Added to the input time to get this engine's time (the player's input calibration, negated).
-            /// </summary>
             public    double                 InputCalibration        { get; internal set; }
-
             protected List<EngineCommand>    SentCommands = new();
             private   int                    CommandCount => SentCommands.Count;
             protected EngineManager          EngineManager;
@@ -266,11 +261,6 @@ namespace YARG.Core.Engine
             //_noFail = false; There should be no instance where we want to reset this
         }
 
-        /// <summary>
-        /// Updates every engine to the input time, with the same two passes as gameplay: unison bonuses
-        /// first (see <see cref="AwardUnisonBonuses"/>), then every engine up to the time. Inputs must
-        /// already be queued.
-        /// </summary>
         public void UpdateEngines(double inputTime)
         {
             AwardUnisonBonuses(inputTime, UpdateEngineToInputTime);
@@ -283,11 +273,7 @@ namespace YARG.Core.Engine
 
         private static void UpdateEngineToInputTime(EngineContainer engine, double inputTime)
         {
-            double engineTime = inputTime + engine.InputCalibration;
-            if (engineTime >= engine.BaseEngine.CurrentTime)
-            {
-                engine.UpdateEngine(engineTime);
-            }
+            engine.UpdateEngine(inputTime + engine.InputCalibration);
         }
 
         public enum EngineCommandType
