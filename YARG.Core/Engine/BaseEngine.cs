@@ -196,6 +196,8 @@ namespace YARG.Core.Engine
             return SyncTrack.TimeToTick(time);
         }
 
+        internal double LatestHitOffset => BaseParameters.HitWindow.GetBackEnd(BaseParameters.HitWindow.MaxWindow);
+
         public void Update(double time)
         {
             YargLogger.LogFormatTrace("---- Starting update loop with time {0} ----", time);
