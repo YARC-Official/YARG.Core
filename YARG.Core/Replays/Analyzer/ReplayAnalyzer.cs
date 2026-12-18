@@ -155,13 +155,7 @@ namespace YARG.Core.Replays.Analyzer
 
         private AnalysisResult[] Analyze(IReadOnlyList<double>? updateTimes = null)
         {
-            var frames = new List<ReplayFrame>();
-            for (int i = 0; i < _replayData.Frames.Length; i++)
-            {
-                frames.Add(_replayData.Frames[i]);
-            }
-
-            var replayResults = RunFrames(frames, updateTimes);
+            var replayResults = RunFrames(_replayData.Frames, updateTimes);
             return replayResults.ToArray();
         }
 
@@ -186,9 +180,10 @@ namespace YARG.Core.Replays.Analyzer
                 _endEngineTime = endEngineTime;
             }
 
-            public void PlayUntil(double inputTime)
+            public void PlayUntilInputTime(double inputTime)
             {
-                double engineTime = Math.Min(Container.ToEngineTime(inputTime), _endEngineTime);
+                double requestedEngineTime = Container.ToEngineTime(inputTime);
+                double engineTime = Math.Min(requestedEngineTime, _endEngineTime);
                 QueueInputsUntil(engineTime);
 
                 if (engineTime > Engine.CurrentTime)
@@ -213,18 +208,57 @@ namespace YARG.Core.Replays.Analyzer
             }
         }
 
-        private List<AnalysisResult> RunFrames(List<ReplayFrame> frames, IReadOnlyList<double>? updateTimes)
+        private sealed class PlayerPlaybackSet
+        {
+            private readonly List<PlayerPlayback> _playbacks = new();
+            private readonly Dictionary<EngineManager.EngineContainer, PlayerPlayback> _playbacksByContainer = new();
+
+            public IReadOnlyList<PlayerPlayback> Playbacks => _playbacks;
+
+            public double LastEndInputTime
+            {
+                get
+                {
+                    double lastEndInputTime = 0;
+                    foreach (var playback in _playbacks)
+                    {
+                        lastEndInputTime = Math.Max(lastEndInputTime, playback.EndInputTime);
+                    }
+
+                    return lastEndInputTime;
+                }
+            }
+
+            public void Add(PlayerPlayback playback)
+            {
+                _playbacks.Add(playback);
+                _playbacksByContainer.Add(playback.Container, playback);
+            }
+
+            public void PlayUntil(double inputTime)
+            {
+                foreach (var playback in _playbacks)
+                {
+                    playback.PlayUntilInputTime(inputTime);
+                }
+            }
+
+            public void PlayParticipantUntil(EngineManager.EngineContainer container, double inputTime)
+            {
+                PlayerPlayback playback = _playbacksByContainer[container];
+                playback.PlayUntilInputTime(inputTime);
+            }
+        }
+
+        private List<AnalysisResult> RunFrames(IReadOnlyList<ReplayFrame> frames, IReadOnlyList<double>? updateTimes)
         {
             var manager = new EngineManager();
             bool stopAtReplayEnd = updateTimes == null;
 
-            var playbacks = new List<PlayerPlayback>();
-            var playbacksByContainer = new Dictionary<EngineManager.EngineContainer, PlayerPlayback>();
+            var playbacks = new PlayerPlaybackSet();
             foreach (var frame in frames)
             {
-                var playback = StartPlayback(frame, manager, stopAtReplayEnd);
-                playbacks.Add(playback);
-                playbacksByContainer.Add(playback.Container, playback);
+                playbacks.Add(StartPlayback(frame, manager, stopAtReplayEnd));
             }
 
             manager.InitializeHappiness(_replayData.NoFail);
@@ -232,23 +266,15 @@ namespace YARG.Core.Replays.Analyzer
             // Seems like a sensible default?
             _fps = _fps > 0 ? _fps : 60;
 
-            void PlayUnisonParticipantUntil(EngineManager.EngineContainer container, double decisionTime)
+            var frameTimes = updateTimes ?? GenerateFrameTimes(-2, playbacks.LastEndInputTime);
+            foreach (var time in frameTimes)
             {
-                playbacksByContainer[container].PlayUntil(decisionTime);
-            }
-
-            foreach (var time in updateTimes ?? GenerateFrameTimes(-2, GetLastEndInputTime(playbacks)))
-            {
-                manager.AwardUnisonBonuses(time, PlayUnisonParticipantUntil);
-
-                foreach (var playback in playbacks)
-                {
-                    playback.PlayUntil(time);
-                }
+                manager.AwardUnisonBonuses(time, playbacks.PlayParticipantUntil);
+                playbacks.PlayUntil(time);
             }
 
             var results = new List<AnalysisResult>();
-            foreach (var playback in playbacks)
+            foreach (var playback in playbacks.Playbacks)
             {
                 var originalStats = playback.Frame.Stats;
                 var resultStats = playback.Engine.BaseStats;
@@ -293,17 +319,6 @@ namespace YARG.Core.Replays.Analyzer
             }
 
             return 0;
-        }
-
-        private static double GetLastEndInputTime(List<PlayerPlayback> playbacks)
-        {
-            double lastEndInputTime = 0;
-            foreach (var playback in playbacks)
-            {
-                lastEndInputTime = Math.Max(lastEndInputTime, playback.EndInputTime);
-            }
-
-            return lastEndInputTime;
         }
 
         private EngineManager.EngineContainer CreateAndRegisterEngine(ReplayFrame frame, EngineManager manager)

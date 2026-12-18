@@ -330,7 +330,6 @@ namespace YARG.Core.Engine
 
         public void OnStarPowerPhraseHit(EngineContainer container, double time)
         {
-            // Find the relevant unison and increment its SuccessCount
             foreach (var unison in _unisonEvents)
             {
                 if (!unison.ParticipantToPhrase.TryGetValue(container.EngineId, out var phrase))
@@ -347,38 +346,59 @@ namespace YARG.Core.Engine
             }
         }
 
+        private readonly struct DueUnison
+        {
+            public UnisonEvent Unison      { get; }
+            public double     DecisionTime { get; }
+
+            public DueUnison(UnisonEvent unison, double decisionTime)
+            {
+                Unison = unison;
+                DecisionTime = decisionTime;
+            }
+        }
+
         public void AwardUnisonBonuses(double inputTime, Action<EngineContainer, double> updateEngine)
         {
-            while (true)
+            while (TryGetNextDueUnison(inputTime, out var dueUnison))
             {
-                var dueUnison = GetEarliestDueUnison(inputTime);
-                if (dueUnison == null)
-                {
-                    return;
-                }
+                DecideUnison(dueUnison, updateEngine);
+            }
+        }
 
-                var (unison, decisionTime) = dueUnison.Value;
-                foreach (var engineContainer in _allEngines)
-                {
-                    if (unison.ParticipantToPhrase.ContainsKey(engineContainer.EngineId))
-                    {
-                        updateEngine(engineContainer, decisionTime);
-                    }
-                }
+        private void DecideUnison(DueUnison dueUnison, Action<EngineContainer, double> updateEngine)
+        {
+            UnisonEvent unison = dueUnison.Unison;
+            AdvanceParticipantsTo(unison, dueUnison.DecisionTime, updateEngine);
+            unison.MarkDecided();
 
-                unison.MarkDecided();
-                if (unison.EveryoneSucceeded)
+            bool everyoneSucceeded = unison.EveryoneSucceeded;
+            if (!everyoneSucceeded)
+            {
+                return;
+            }
+
+            YargLogger.LogFormatDebug("Unison phrase ending at time {0} successfully completed by all participants",
+                unison.TimeEnd);
+            AwardStarPowerBonus(unison);
+        }
+
+        private void AdvanceParticipantsTo(UnisonEvent unison, double inputTime,
+            Action<EngineContainer, double> updateEngine)
+        {
+            foreach (var engineContainer in _allEngines)
+            {
+                bool isParticipant = unison.ParticipantToPhrase.ContainsKey(engineContainer.EngineId);
+                if (isParticipant)
                 {
-                    YargLogger.LogFormatDebug("Unison phrase ending at time {0} successfully completed by all participants",
-                        unison.TimeEnd);
-                    AwardStarPowerBonus(unison);
+                    updateEngine(engineContainer, inputTime);
                 }
             }
         }
 
-        private (UnisonEvent Unison, double DecisionTime)? GetEarliestDueUnison(double inputTime)
+        private bool TryGetNextDueUnison(double inputTime, out DueUnison dueUnison)
         {
-            (UnisonEvent Unison, double DecisionTime)? earliest = null;
+            DueUnison? earliest = null;
             foreach (var unison in _unisonEvents)
             {
                 if (unison.Decided)
@@ -393,19 +413,20 @@ namespace YARG.Core.Engine
                     continue;
                 }
 
-                bool isEarliestSoFar = earliest == null || decisionTime < earliest.Value.DecisionTime;
-                if (isEarliestSoFar)
+                bool isEarlierThanCurrent = earliest == null || decisionTime < earliest.Value.DecisionTime;
+                if (isEarlierThanCurrent)
                 {
-                    earliest = (unison, decisionTime);
+                    earliest = new DueUnison(unison, decisionTime);
                 }
             }
 
-            return earliest;
+            dueUnison = earliest.GetValueOrDefault();
+            return earliest.HasValue;
         }
 
         private double GetUnisonDecisionTime(UnisonEvent unison)
         {
-            double decisionTime = double.MinValue;
+            double latestInputTime = double.MinValue;
             foreach (var engineContainer in _allEngines)
             {
                 if (!unison.ParticipantToPhrase.TryGetValue(engineContainer.EngineId, out var phrase))
@@ -415,10 +436,10 @@ namespace YARG.Core.Engine
 
                 double latestHitEngineTime = phrase.TimeEnd + engineContainer.BaseEngine.LatestHitOffset;
                 double latestHitInputTime = engineContainer.ToInputTime(latestHitEngineTime);
-                decisionTime = Math.Max(decisionTime, latestHitInputTime);
+                latestInputTime = Math.Max(latestInputTime, latestHitInputTime);
             }
 
-            return decisionTime;
+            return latestInputTime;
         }
 
         private void AwardStarPowerBonus(UnisonEvent unison)

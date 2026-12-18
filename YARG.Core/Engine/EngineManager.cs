@@ -30,7 +30,7 @@ namespace YARG.Core.Engine
             public    List<UnisonPhrase>     UnisonPhrases           { get; }
             public    ChartStarPowerPresence StarPowerPresenceStatus { get; protected set; }
             public    RockMeterPreset        RockMeterPreset         { get; }
-            public    double                 EngineTimeOffset        { get; internal set; }
+            public    double                 EngineTimeOffset        { get; }
             protected List<EngineCommand>    SentCommands = new();
             private   int                    CommandCount => SentCommands.Count;
             protected EngineManager          EngineManager;
@@ -60,13 +60,14 @@ namespace YARG.Core.Engine
             public abstract void UnsubscribeFromStarPowerPhraseHit();
 
             protected EngineContainer(int engineId, int harmonyIndex, EngineManager manager,
-                RockMeterPreset rockMeterPreset, List<UnisonPhrase> unisonPhrases)
+                RockMeterPreset rockMeterPreset, List<UnisonPhrase> unisonPhrases, double engineTimeOffset = 0)
             {
                 EngineId = engineId;
                 HarmonyIndex = harmonyIndex;
                 EngineManager = manager;
                 RockMeterPreset = rockMeterPreset;
                 UnisonPhrases = unisonPhrases;
+                EngineTimeOffset = engineTimeOffset;
             }
         }
 
@@ -80,9 +81,9 @@ namespace YARG.Core.Engine
 
             public EngineContainer(BaseEngine<TNoteType, TEngineParams, TEngineStats> engine,
                 InstrumentDifficulty<TNoteType> instrumentDifficulty, int harmonyIndex, SongChart songChart,
-                int engineId, EngineManager manager, RockMeterPreset rockMeterPreset)
+                int engineId, EngineManager manager, RockMeterPreset rockMeterPreset, double engineTimeOffset = 0)
                 : base(engineId, harmonyIndex, manager, rockMeterPreset,
-                    GetUnisonPhrases(instrumentDifficulty, songChart, engine is DrumsEngine))
+                    GetUnisonPhrases(instrumentDifficulty, songChart, engine is DrumsEngine), engineTimeOffset)
             {
                 Engine = engine;
                 InstrumentDifficulty = instrumentDifficulty;
@@ -206,10 +207,8 @@ namespace YARG.Core.Engine
             }
 
             var engineContainer = new EngineContainer<TNoteType, TEngineParams, TEngineStats>(engine,
-                instrumentDifficulty, harmonyIndex, chart, _nextEngineIndex++, this, rockMeterPreset)
-            {
-                EngineTimeOffset = inputCalibration,
-            };
+                instrumentDifficulty, harmonyIndex, chart, _nextEngineIndex++, this, rockMeterPreset,
+                inputCalibration);
 
             // _previousHappiness = rockMeterPreset.StartingHappiness;
 
@@ -266,15 +265,15 @@ namespace YARG.Core.Engine
 
         public void UpdateEngines(double inputTime)
         {
-            AwardUnisonBonuses(inputTime, UpdateEngineToInputTime);
+            AwardUnisonBonuses(inputTime, UpdateEngineAtInputTime);
 
             foreach (var engine in _allEngines)
             {
-                UpdateEngineToInputTime(engine, inputTime);
+                UpdateEngineAtInputTime(engine, inputTime);
             }
         }
 
-        private static void UpdateEngineToInputTime(EngineContainer engine, double inputTime)
+        private static void UpdateEngineAtInputTime(EngineContainer engine, double inputTime)
         {
             engine.UpdateEngine(engine.ToEngineTime(inputTime));
         }
