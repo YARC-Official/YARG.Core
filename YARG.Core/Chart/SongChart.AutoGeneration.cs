@@ -833,7 +833,7 @@ namespace YARG.Core.Chart
                         part.NotePhrases.RemoveAt(i);
                     }
                 }
-                foreach (var phrase in part.StaticLyricPhrases)
+                foreach (var phrase in part.StaticLyricPhrases.Union(part.MergedStaticLyricPhrases))
                 {
                     ApplyCensoringToLyricEvents(phrase.Lyrics);
                 }
