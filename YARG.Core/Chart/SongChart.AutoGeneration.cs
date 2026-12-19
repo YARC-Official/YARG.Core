@@ -787,15 +787,24 @@ namespace YARG.Core.Chart
                         lyricEvents.RemoveAt(i);
                         firstInWord.TickLength += lyric.TickLength;
                         firstInWord.TimeLength += lyric.TimeLength;
-                        firstInWord = lyric.JoinOrHyphenateWithNext ? firstInWord : null;
                         // Don't increment i as the next element has shifted into position i.
                     }
                     else
                     {
                         // First syllable of a censored word, replace with a dash.
-                        lyricEvents[i] = new LyricEvent(lyric.Flags & ~LyricSymbolFlags.HyphenateWithNext & ~LyricSymbolFlags.JoinWithNext, "-", lyric.Time, lyric.Tick, true);
-                        firstInWord = lyricEvents[i];
+                        var flags = lyric.Flags & ~(LyricSymbolFlags.HyphenateWithNext | LyricSymbolFlags.JoinWithNext);
+                        firstInWord = new LyricEvent(flags, "-", lyric.Time, lyric.Tick, true)
+                        {
+                            TickLength = lyric.TickLength,
+                            TimeLength = lyric.TimeLength
+                        };
+                        lyricEvents[i] = firstInWord;
                         i++;
+                    }
+
+                    if (!lyric.JoinOrHyphenateWithNext)
+                    {
+                        firstInWord = null;
                     }
                 }
                 else
@@ -833,7 +842,11 @@ namespace YARG.Core.Chart
                         part.NotePhrases.RemoveAt(i);
                     }
                 }
-                foreach (var phrase in part.StaticLyricPhrases.Union(part.MergedStaticLyricPhrases))
+                foreach (var phrase in part.StaticLyricPhrases)
+                {
+                    ApplyCensoringToLyricEvents(phrase.Lyrics);
+                }
+                foreach (var phrase in part.MergedStaticLyricPhrases)
                 {
                     ApplyCensoringToLyricEvents(phrase.Lyrics);
                 }
