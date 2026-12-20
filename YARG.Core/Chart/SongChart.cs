@@ -29,8 +29,8 @@ namespace YARG.Core.Chart
         public VenueTrack VenueTrack { get; set; } = new();
         public LyricsTrack Lyrics { get; set; } = new();
 
-        public List<List<LipsyncEvent>> LipsyncEventsByPart { get; set; } = new();
-        public Performer[] SingerPreference { get; set; } = Array.Empty<Performer>();
+        public List<LipsyncEvent>?[] LipsyncEventsByPart { get; set; } = new List<LipsyncEvent>?[MiloLipsync.LIPSYNC_PART_COUNT];
+        public Performer[] SingerPreference { get; set; } = MiloLipsync.DefaultSingerPreference;
         public MiloAnimation.MiloAnimationGenre AnimationGenre   { get; set; }
 
 
@@ -175,7 +175,6 @@ namespace YARG.Core.Chart
 
             PostProcessSections();
             FixDrumPhraseEnds();
-            GenerateSingerPreference();
         }
 
         public void Append(SongChart song)

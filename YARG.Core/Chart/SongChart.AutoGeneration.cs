@@ -508,32 +508,6 @@ namespace YARG.Core.Chart
             }
         }
 
-        private void GenerateSingerPreference()
-        {
-            var prefs = new List<Performer>();
-            if (!Vocals.IsEmpty || (!Harmony.IsEmpty && !Harmony.Parts[0].IsEmpty) || !Lyrics.IsEmpty)
-            {
-                prefs.Add(Performer.Vocals);
-            }
-            if (!FiveFretGuitar.IsEmpty)
-            {
-                prefs.Add(Performer.Guitar);
-            }
-            if (!FiveFretBass.IsEmpty)
-            {
-                prefs.Add(Performer.Bass);
-            }
-            if (!ProDrums.IsEmpty)
-            {
-                prefs.Add(Performer.Drums);
-            }
-            if (!Keys.IsEmpty)
-            {
-                prefs.Add(Performer.Keyboard);
-            }
-            SingerPreference = prefs.ToArray();
-        }
-
         public static void LoadVenueFromMilo(SongChart songChart, SongEntry songEntry)
         {
             var miloVenue = new MiloVenue(songChart, songEntry);
@@ -559,9 +533,9 @@ namespace YARG.Core.Chart
         {
             var miloLipsync = new MiloVenue(songChart, songEntry);
             miloLipsync.Load();
-            if (miloLipsync.LipsyncEventsByPart.Count > 0)
+            if (miloLipsync.LipsyncEventsByPart.Any(events => events is { Count: > 0 }))
             {
-                songChart.LipsyncEventsByPart.AddRange(miloLipsync.LipsyncEventsByPart);
+                songChart.LipsyncEventsByPart = miloLipsync.LipsyncEventsByPart;
             }
             else
             {
@@ -570,7 +544,8 @@ namespace YARG.Core.Chart
                 if (events.Count > 0)
                 {
                     YargLogger.LogFormatDebug("Loaded {0} lipsync events from .voc", events.Count);
-                    songChart.LipsyncEventsByPart.Add(events);
+                    // .voc only ever has one part, so we can just assign it to the vocalist
+                    songChart.LipsyncEventsByPart[0] = events;
                 }
             }
 
@@ -589,57 +564,41 @@ namespace YARG.Core.Chart
         {
             bool singalongsExist = songChart.VenueTrack.Performer.Any(e => e.Type is PerformerEventType.Singalong);
 
-            // Positional layout: part 0 is the primary singer (lead vocals when present, else the
-            // first harmony part), followed by harmony parts. Empty parts keep their position with
-            // an empty event list so CharacterManager's per-index assignment stays aligned with
-            // the singer preference.
-            var allParts = new List<VocalsPart>();
-            if (!songChart.Vocals.IsEmpty)
-                allParts.AddRange(songChart.Vocals.Parts);
-            allParts.AddRange(songChart.Harmony.Parts);
-            var nonEmptyParts = allParts.Where(part => !part.IsEmpty).ToList();
 
-            if (songChart.LipsyncEventsByPart.Count >= 1 && songChart.LipsyncEventsByPart.Count >= allParts.Count)
+            var nonEmptyHarmParts = songChart.Harmony.Parts.Where(part => !part.IsEmpty).ToList();
+
+            bool noLipsync = songChart.LipsyncEventsByPart.All(events => events is null);
+            bool noHarmonyLipsync = songChart.LipsyncEventsByPart.Skip(1).All(events => events is null);
+
+            if ((nonEmptyHarmParts.Count == 0 || singalongsExist) && noLipsync)
             {
-                // Nothing we can do with vocal parts here
-                return;
-            }
-            if ((nonEmptyParts.Count == 0 || singalongsExist) && songChart.LipsyncEventsByPart.Count == 0)
-            {
-                if (nonEmptyParts.Count > 0)
+                if (!songChart.Vocals.IsEmpty)
                 {
                     // Generate from the vocals part when it exists so we can use the note lengths
-                    // for timing (resolved TODO: previously generated from lyrics here).
-                    songChart.LipsyncEventsByPart.Add(LipsyncGenerator.GenerateFromVocalsPart(
-                        nonEmptyParts[0], nonEmptyParts));
-                    YargLogger.LogFormatDebug("Generated {0} lipsync events from vocals part", songChart.LipsyncEventsByPart[0].Count);
+                    // for timing
+                    songChart.LipsyncEventsByPart[0] = LipsyncGenerator.GenerateFromVocalsPart(
+                        songChart.Vocals.Parts[0], songChart.Vocals.Parts);
+                    YargLogger.LogFormatDebug("Generated {0} lipsync events from PART VOCALS", songChart.LipsyncEventsByPart[0]!.Count);
                 }
                 else if (!songChart.Lyrics.IsEmpty)
                 {
                     // No vocal notes to time against; fall back to the lyrics track.
-                    songChart.LipsyncEventsByPart.Add(LipsyncGenerator.GenerateFromLyrics(songChart.Lyrics));
-                    YargLogger.LogFormatDebug("Generated {0} lipsync events from lyrics", songChart.LipsyncEventsByPart[0].Count);
+                    songChart.LipsyncEventsByPart[0] = LipsyncGenerator.GenerateFromLyrics(songChart.Lyrics);
+                    YargLogger.LogFormatDebug("Generated {0} lipsync events from lyric events", songChart.LipsyncEventsByPart[0]!.Count);
                 }
             }
-            else if (!singalongsExist) // Only generate lipsync for vocal parts if there are no singalongs to prevent weirdness
+            else if (!singalongsExist && noHarmonyLipsync) // Only generate lipsync for harmony parts if there are no singalongs to prevent weirdness
             {
-                for (int i = 0; i < allParts.Count; i++)
+                for (int i = 0; i < nonEmptyHarmParts.Count; i++)
                 {
-                    if (songChart.LipsyncEventsByPart.Count > i)
+                    if (songChart.LipsyncEventsByPart[i] is not null)
                     {
+                        // Don't overwrite existing lipsync events
                         continue;
                     }
-
-                    // Empty parts keep their position with an empty event list
-                    if (allParts[i].IsEmpty)
-                    {
-                        songChart.LipsyncEventsByPart.Add(new List<LipsyncEvent>());
-                        continue;
-                    }
-
-                    songChart.LipsyncEventsByPart.Add(LipsyncGenerator.GenerateFromVocalsPart(
-                        allParts[i], nonEmptyParts));
-                    YargLogger.LogFormatDebug("Generated {0} lipsync events from vocals part {1}", songChart.LipsyncEventsByPart[i].Count, i);
+                    songChart.LipsyncEventsByPart[i] = LipsyncGenerator.GenerateFromVocalsPart(
+                        nonEmptyHarmParts[i], nonEmptyHarmParts);
+                    YargLogger.LogFormatDebug("Generated {0} lipsync events from part HARM{1}", songChart.LipsyncEventsByPart[i]!.Count, i+1);
                 }
             }
         }
