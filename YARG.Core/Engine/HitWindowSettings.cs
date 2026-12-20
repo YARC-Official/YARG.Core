@@ -112,6 +112,8 @@ namespace YARG.Core.Engine
             _minMaxWindowRatio = MinWindow / MaxWindow;
         }
 
+        internal HitWindowSettings Clone() => (HitWindowSettings) MemberwiseClone();
+
         public void Serialize(BinaryWriter writer)
         {
             writer.Write(MaxWindow);

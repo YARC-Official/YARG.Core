@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using YARG.Core.Logging;
 
 namespace YARG.Core.Audio
@@ -530,8 +531,19 @@ namespace YARG.Core.Audio
             }
         }
 
-        public static MicDevice? GetInputDevice(MicId id) =>
-            GetInputDevice(id.BaseName, id.Channel);
+        public static MicDevice? GetInputDevice(MicId id)
+        {
+            lock (_instanceLock)
+            {
+                if (_instance == null)
+                {
+                    throw new NotInitializedException();
+                }
+                return id.EndpointId == null
+                    ? _instance.GetInputDevice(id.BaseName, id.Channel)
+                    : _instance.GetInputDevice(id);
+            }
+        }
 
         public static List<InputDeviceInfo> GetAllInputDevices()
         {
@@ -555,6 +567,27 @@ namespace YARG.Core.Audio
                 }
                 return _instance.CreateInputDevice(device);
             }
+        }
+
+        public static Task<MicDevice?> CreateInputDeviceAsync(InputDeviceInfo device)
+        {
+            AudioManager instance;
+            lock (_instanceLock)
+            {
+                if (_instance == null)
+                {
+                    throw new NotInitializedException();
+                }
+
+                if (!_instance.CanCreateInputDeviceOffThread)
+                {
+                    return Task.FromResult(_instance.CreateInputDevice(device));
+                }
+
+                instance = _instance;
+            }
+
+            return Task.Run(() => instance.CreateInputDevice(device));
         }
 
         public static void SetMasterVolume(double volume)

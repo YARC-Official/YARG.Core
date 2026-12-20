@@ -70,12 +70,6 @@ namespace YARG.Core.Song
             return last_write;
         }
 
-        public override DateTime GetLastModifiedTime()
-        {
-            // Packed CON files contain the chart. Unpacked entries override this with their MIDI path.
-            return File.GetLastWriteTime(_root.FullName);
-        }
-
         internal override void Serialize(MemoryStream stream, CacheWriteIndices indices)
         {
             base.Serialize(stream, indices);
@@ -113,7 +107,6 @@ namespace YARG.Core.Song
         public override SongChart? LoadChart()
         {
             MidiFile midi;
-            var readingSettings = MidiSettingsLatin1.Instance; // RBCONs are always Latin-1
             // Read base MIDI
             using (var mainMidi = GetMainMidiData())
             {
@@ -121,7 +114,7 @@ namespace YARG.Core.Song
                 {
                     return null;
                 }
-                midi = MidiFile.Read(mainMidi.ToReferenceStream(), readingSettings);
+                midi = ReadRockBandMidi(mainMidi);
             }
 
             // Merge update MIDI
@@ -139,8 +132,7 @@ namespace YARG.Core.Song
                 }
 
                 using var updateMidi = FixedArray.LoadFile(updateFilename);
-                var update = MidiFile.Read(updateMidi.ToReferenceStream(), readingSettings);
-                midi.Merge(update, false);
+                MergeRockBandMidi(midi, updateMidi);
             }
 
             // Merge upgrade MIDI
@@ -152,22 +144,34 @@ namespace YARG.Core.Song
                     return null;
                 }
 
-                var upgrade = MidiFile.Read(upgradeMidi.ToReferenceStream(), readingSettings);
-                midi.Merge(upgrade, false);
+                MergeRockBandMidi(midi, upgradeMidi);
             }
 
-            var parseSettings = new ParseSettings()
-            {
-                HopoThreshold = _settings.HopoThreshold,
-                SustainCutoffThreshold = _settings.SustainCutoffThreshold,
-                StarPowerNote = _settings.OverdiveMidiNote,
-                TuningOffsetCents = _settings.TuningOffsetCents,
-                DrumsType = DrumsType.FourLane,
-                ChordHopoCancellation = true,
-                NoteSnapThreshold = NOTE_SNAP_THRESHOLD
-            };
+            var parseSettings = GetParseSettings();
             return SongChart.FromMidi(in parseSettings, midi);
         }
+
+        private static MidiFile ReadRockBandMidi(FixedArray<byte> bytes)
+        {
+            using var stream = bytes.ToReferenceStream();
+            return MidiFile.Read(stream, MidiSettingsLatin1.Instance);
+        }
+
+        private static void MergeRockBandMidi(MidiFile destination, FixedArray<byte> overlay)
+        {
+            destination.Merge(ReadRockBandMidi(overlay), false);
+        }
+
+        private ParseSettings GetParseSettings() => new()
+        {
+            HopoThreshold = _settings.HopoThreshold,
+            SustainCutoffThreshold = _settings.SustainCutoffThreshold,
+            StarPowerNote = _settings.OverdiveMidiNote,
+            TuningOffsetCents = _settings.TuningOffsetCents,
+            DrumsType = DrumsType.FourLane,
+            ChordHopoCancellation = true,
+            NoteSnapThreshold = NOTE_SNAP_THRESHOLD
+        };
 
         internal static ScanResult ValidateMoggHeader(Stream stream)
         {
@@ -350,9 +354,6 @@ namespace YARG.Core.Song
         private static readonly int[] VocalsDiffMap = { 132, 175, 218, 279, 353, 427 };
         private static readonly int[] RealGuitarDiffMap = { 150, 205, 264, 323, 382, 442 };
         private static readonly int[] RealBassDiffMap = { 150, 208, 267, 325, 384, 442 };
-        private static readonly int[] RealDrumsDiffMap = { 124, 151, 178, 242, 345, 448 };
-        private static readonly int[] RealKeysDiffMap = { 153, 211, 269, 327, 385, 443 };
-        private static readonly int[] HarmonyDiffMap = { 132, 175, 218, 279, 353, 427 };
         private protected static ScanExpected<string> ProcessDTAs(RBCONEntry entry, in DTAEntry baseDTA, in DTAEntry updateDTA, in DTAEntry upgradeDTA)
         {
             string? location = null;
@@ -457,15 +458,15 @@ namespace YARG.Core.Song
             }
             if (entry._rbIntensities.FiveFretBass > -1)
             {
-                entry._parts.FiveFretBass.Intensity = (sbyte)GetIntensity(entry._rbIntensities.FiveFretBass, GuitarDiffMap);
+                entry._parts.FiveFretBass.Intensity = (sbyte)GetIntensity(entry._rbIntensities.FiveFretBass, BassDiffMap);
                 if (entry._parts.ProBass_17Fret.Intensity == -1)
                 {
-                    entry._parts.ProBass_22Fret.Intensity = entry._parts.ProBass_17Fret.Intensity = entry._parts.FiveFretGuitar.Intensity;
+                    entry._parts.ProBass_22Fret.Intensity = entry._parts.ProBass_17Fret.Intensity = entry._parts.FiveFretBass.Intensity;
                 }
             }
             if (entry._rbIntensities.LeadVocals > -1)
             {
-                entry._parts.LeadVocals.Intensity = (sbyte)GetIntensity(entry._rbIntensities.LeadVocals, GuitarDiffMap);
+                entry._parts.LeadVocals.Intensity = (sbyte)GetIntensity(entry._rbIntensities.LeadVocals, VocalsDiffMap);
                 if (entry._parts.HarmonyVocals.Intensity == -1)
                 {
                     entry._parts.HarmonyVocals.Intensity = entry._parts.LeadVocals.Intensity;
@@ -473,7 +474,7 @@ namespace YARG.Core.Song
             }
             if (entry._rbIntensities.Keys > -1)
             {
-                entry._parts.Keys.Intensity = (sbyte)GetIntensity(entry._rbIntensities.Keys, GuitarDiffMap);
+                entry._parts.Keys.Intensity = (sbyte)GetIntensity(entry._rbIntensities.Keys, KeysDiffMap);
                 if (entry._parts.ProKeys.Intensity == -1)
                 {
                     entry._parts.ProKeys.Intensity = entry._parts.Keys.Intensity;
@@ -490,7 +491,7 @@ namespace YARG.Core.Song
             }
             if (entry._rbIntensities.ProBass > -1)
             {
-                entry._parts.ProBass_17Fret.Intensity = (sbyte)GetIntensity(entry._rbIntensities.ProBass, RealGuitarDiffMap);
+                entry._parts.ProBass_17Fret.Intensity = (sbyte)GetIntensity(entry._rbIntensities.ProBass, RealBassDiffMap);
                 entry._parts.ProBass_22Fret.Intensity = entry._parts.ProBass_17Fret.Intensity;
                 if (entry._parts.FiveFretBass.Intensity == -1)
                 {
@@ -499,7 +500,7 @@ namespace YARG.Core.Song
             }
             if (entry._rbIntensities.ProKeys > -1)
             {
-                entry._parts.ProKeys.Intensity = (sbyte)GetIntensity(entry._rbIntensities.ProKeys, RealKeysDiffMap);
+                entry._parts.ProKeys.Intensity = (sbyte)GetIntensity(entry._rbIntensities.ProKeys, KeysDiffMap);
                 if (entry._parts.Keys.Intensity == -1)
                 {
                     entry._parts.Keys.Intensity = entry._parts.ProKeys.Intensity;
@@ -515,7 +516,7 @@ namespace YARG.Core.Song
             }
             if (entry._rbIntensities.HarmonyVocals > -1)
             {
-                entry._parts.HarmonyVocals.Intensity = (sbyte)GetIntensity(entry._rbIntensities.HarmonyVocals, DrumDiffMap);
+                entry._parts.HarmonyVocals.Intensity = (sbyte)GetIntensity(entry._rbIntensities.HarmonyVocals, VocalsDiffMap);
                 if (entry._parts.LeadVocals.Intensity == -1)
                 {
                     entry._parts.LeadVocals.Intensity = entry._parts.HarmonyVocals.Intensity;
@@ -553,9 +554,11 @@ namespace YARG.Core.Song
                 var drumsType = DrumsType.ProDrums;
 
                 int bufLength = mainMidi.Length;
+                byte updateCandidates = 0;
+                byte upgradeCandidates = 0;
                 if (updateMidi != null)
                 {
-                    var updateResult = ParseMidi(updateMidi, ref entry._parts, ref drumsType);
+                    var updateResult = ParseMidi(updateMidi, ref entry._parts, ref drumsType, out updateCandidates);
                     switch (updateResult.Error)
                     {
                         case ScanResult.InvalidResolution:      return ScanResult.InvalidResolution_Update;
@@ -566,7 +569,7 @@ namespace YARG.Core.Song
 
                 if (upgradeMidi != null)
                 {
-                    var upgradeResult = ParseMidi(upgradeMidi, ref entry._parts, ref drumsType);
+                    var upgradeResult = ParseMidi(upgradeMidi, ref entry._parts, ref drumsType, out upgradeCandidates);
                     switch (upgradeResult.Error)
                     {
                         case ScanResult.InvalidResolution:      return ScanResult.InvalidResolution_Upgrade;
@@ -575,23 +578,35 @@ namespace YARG.Core.Song
                     bufLength += upgradeMidi.Length;
                 }
 
-                var resolution = ParseMidi(mainMidi, ref entry._parts, ref drumsType);
+                var resolution = ParseMidi(mainMidi, ref entry._parts, ref drumsType, out byte mainCandidates);
                 if (!resolution)
                 {
                     return resolution.Error;
                 }
 
-                if (!IsValid(in entry._parts))
-                {
-                    return ScanResult.NoNotes;
-                }
-
-                entry._parts.ProDrums.Difficulties = entry._parts.FourLaneDrums.Difficulties;
                 entry._settings.SustainCutoffThreshold = resolution.Value / 3;
                 if (entry._settings.HopoThreshold == -1)
                 {
                     entry._settings.HopoThreshold = entry._settings.SustainCutoffThreshold;
                 }
+
+                int sparseCandidates = mainCandidates | updateCandidates | upgradeCandidates;
+                if (sparseCandidates != 0)
+                {
+                    // An overlay can supply the scoring windows or replace the original singer.
+                    var parseSettings = entry.GetParseSettings();
+                    byte loadedMask = GetMergedSparseHarmonyMask(mainMidi, updateMidi, upgradeMidi, in parseSettings);
+                    entry._parts.HarmonyVocals.SubTracks |= (byte) (sparseCandidates & loadedMask);
+                }
+
+                if (!IsValid(in entry._parts))
+                {
+                    updateMidi?.Dispose();
+                    upgradeMidi?.Dispose();
+                    return ScanResult.NoNotes;
+                }
+
+                entry._parts.ProDrums.Difficulties = entry._parts.FourLaneDrums.Difficulties;
 
                 using var buffer = FixedArray<byte>.Alloc(bufLength);
                 unsafe
@@ -628,6 +643,26 @@ namespace YARG.Core.Song
                 }
                 YargLogger.LogException(ex);
                 return ScanResult.PossibleCorruption;
+            }
+        }
+
+        private static byte GetMergedSparseHarmonyMask(FixedArray<byte> mainMidi, FixedArray<byte>? updateMidi,
+            FixedArray<byte>? upgradeMidi, in ParseSettings settings)
+        {
+            return GetLoadedHarmonyMask(ReadMergedMidi, in settings);
+
+            MidiFile ReadMergedMidi()
+            {
+                var merged = ReadRockBandMidi(mainMidi);
+                if (updateMidi != null)
+                {
+                    MergeRockBandMidi(merged, updateMidi);
+                }
+                if (upgradeMidi != null)
+                {
+                    MergeRockBandMidi(merged, upgradeMidi);
+                }
+                return merged;
             }
         }
 
