@@ -9,42 +9,47 @@ namespace YARG.Core.IO
 {
     public class MiloLipsync : IDisposable
     {
-        private const string MILO_LIPSYNC_FILE = "song.lipsync";
-
-        private readonly List<FixedArray<byte>> _lipsyncDataList;
-        private readonly FixedArray<byte> _bandSongPref;
-        private          bool                   _disposed;
+        public const int LIPSYNC_PART_COUNT = 4;
+        public static readonly Performer[] DefaultSingerPreference =
+        {
+            Performer.Vocals,
+            Performer.Guitar,
+            Performer.Bass,
+            Performer.Drums
+        };
+        private static readonly string[] LipsyncFilenames =
+        {
+            "song.lipsync",
+            "part2.lipsync",
+            "part3.lipsync",
+            "part4.lipsync"
+        };
+        private readonly FixedArray<byte>[] _lipsyncDataList;
+        private readonly FixedArray<byte>   _bandSongPref;
+        private          bool               _disposed;
 
         public MiloLipsync(FixedArray<byte> miloFile)
         {
-            _lipsyncDataList = new List<FixedArray<byte>>(3);
+            _lipsyncDataList = new FixedArray<byte>[LIPSYNC_PART_COUNT];
             // No extension because Harmonix is weird
             _bandSongPref = YARGMiloReader.GetMiloFile(miloFile, "BandSongPref");
 
             // Read the lipsync data for each part
-            _lipsyncDataList.Add(YARGMiloReader.GetMiloFile(miloFile, MILO_LIPSYNC_FILE));
-            int currentPart = 2; // starts at 2
-            while (true)
+            for (int i = 0; i < LIPSYNC_PART_COUNT; i++)
             {
-                var lipsync = YARGMiloReader.GetMiloFile(miloFile, $"part{currentPart}.lipsync");
-                if (lipsync.Length == 0)
-                {
-                    lipsync.Dispose();
-                    break;
-                }
-                _lipsyncDataList.Add(lipsync);
-                currentPart++;
+                _lipsyncDataList[i] = YARGMiloReader.GetMiloFile(miloFile, LipsyncFilenames[i]);
             }
         }
         /// <summary>
         /// Gets Milo lipsync data for a given chart, if present.
         /// </summary>
         /// <returns>An array of <see cref="VisemeData"/> lists, indexed by lipsync part. <br/>
-        /// Index 0 = song.lipsync, otherwise index n = part{n+1}.lipsync </returns>
-        public List<VisemeData>[] GetLipsyncData()
+        /// Index 0 = song.lipsync, otherwise index n = part{n+1}.lipsync, from part2 to part4. <br/>
+        /// If a part has no lipsync data, the corresponding array element will be null. Thanks Harmonix! </returns>
+        public List<VisemeData>?[] GetLipsyncData()
         {
-            var harmonyData = new List<VisemeData>[_lipsyncDataList.Count];
-            for (int i = 0; i < _lipsyncDataList.Count; i++)
+            var harmonyData = new List<VisemeData>?[LIPSYNC_PART_COUNT];
+            for (int i = 0; i < LIPSYNC_PART_COUNT; i++)
             {
                 harmonyData[i] = GetLipsyncDataForPart(i);
             }
@@ -58,6 +63,10 @@ namespace YARG.Core.IO
         /// Empty array of performers, if BandSongPref doesn't exist. <br/>
         /// 4-length array of performers if it does, with the first always being Vocals.
         /// </returns>
+        /// <remarks>
+        /// The first element is always Vocals, because BandSongPref does not let you specify that. <br/>
+        /// If a preference is not specified, the default is used (Guitar, Bass, Drums).
+        /// </remarks>
         public Performer[] GetSingerPreferenceFromMilo()
         {
             if (_bandSongPref.Length == 0)
@@ -77,9 +86,9 @@ namespace YARG.Core.IO
             return new []
             {
                 Performer.Vocals,
-                GetPerformerFromBandSongPrefBytes(_bandSongPref, 0x14),
-                GetPerformerFromBandSongPrefBytes(_bandSongPref, 0x1C),
-                GetPerformerFromBandSongPrefBytes(_bandSongPref, 0x24)
+                GetPerformerFromBandSongPrefBytes(_bandSongPref, 0x14) ?? DefaultSingerPreference[1],
+                GetPerformerFromBandSongPrefBytes(_bandSongPref, 0x1C) ?? DefaultSingerPreference[2],
+                GetPerformerFromBandSongPrefBytes(_bandSongPref, 0x24) ?? DefaultSingerPreference[3]
             };
         }
 
@@ -88,37 +97,38 @@ namespace YARG.Core.IO
         /// </summary>
         /// <param name="data">The bytes in the BandSongPref file.</param>
         /// <param name="offset">The start of the performer string entry, including the length prefix.</param>
-        /// <returns>The listed performer, or None if invalid.</returns>
-        private static Performer GetPerformerFromBandSongPrefBytes(in FixedArray<byte> data, int offset)
+        /// <returns>The listed performer, or null if invalid.</returns>
+        /// <remarks>Why null instead of Performer.None? I wanted to use null coalescing.</remarks>
+        private static Performer? GetPerformerFromBandSongPrefBytes(in FixedArray<byte> data, int offset)
         {
             if (data.Length < offset + 4)
             {
-                return Performer.None;
+                return null;
             }
             var length = data[offset];
 
             if (data.Length < offset + 1 + length)
             {
-                return Performer.None;
+                return null;
             }
 
             var instrument = Encoding.UTF8.GetString(data.Slice(offset + 1, length).ToArray());
-            return instrument.ToLower() switch
+            return instrument.ToLowerInvariant() switch
             {
                 "guitar" => Performer.Guitar,
                 "bass"   => Performer.Bass,
                 "drum"   => Performer.Drums,
-                _        => Performer.None
+                _        => null
             };
         }
 
-        private List<VisemeData> GetLipsyncDataForPart(int partIndex)
+        private List<VisemeData>? GetLipsyncDataForPart(int partIndex)
         {
             var data = _lipsyncDataList[partIndex];
             if (data.Length == 0)
             {
-                YargLogger.LogFormatWarning("Milo file does not contain lipsync data for part {0}", partIndex);
-                return new List<VisemeData>();
+                YargLogger.LogFormatTrace("Milo file does not contain lipsync data for part {0}", partIndex);
+                return null;
             }
 
             // Why 8? I have no idea
@@ -313,9 +323,6 @@ namespace YARG.Core.IO
                     data.Dispose();
                 }
                 _bandSongPref.Dispose();
-
-                _lipsyncDataList.Clear();
-
                 _disposed = true;
             }
         }

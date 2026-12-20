@@ -11,8 +11,9 @@ namespace YARG.Core.Song
         private const int VOCAL_PHRASE_1 = 105;
         private const int VOCAL_PHRASE_2 = 106;
 
-        public static bool Parse(YARGMidiTrack track, bool isLeadVocals)
+        public static bool Parse(YARGMidiTrack track, bool isLeadVocals, out bool hasVocalNotes)
         {
+            hasVocalNotes = false;
             long vocalPosition = -1;
             long phrasePosition = -1;
             long percussionPosition = -1;
@@ -30,6 +31,7 @@ namespace YARG.Core.Song
                         if (VOCAL_MIN <= note.Value && note.Value <= VOCAL_MAX)
                         {
                             vocalPosition = stats.Position;
+                            hasVocalNotes = true;
                         }
                         else if (note.Value == VOCAL_PHRASE_1 || note.Value == VOCAL_PHRASE_2)
                         {
@@ -38,6 +40,7 @@ namespace YARG.Core.Song
                         else if (note.Value == PERCUSSION_NOTE && isLeadVocals)
                         {
                             percussionPosition = stats.Position;
+                            hasVocalNotes = true;
                         }
                     }
                     // NoteOff from this point
