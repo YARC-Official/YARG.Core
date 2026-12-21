@@ -121,11 +121,11 @@ namespace YARG.Core.Engine.Vocals
             // a stream of inputs. Make sure that the previous time has been properly set.
             if (IsBot && previousTime > 0.0)
             {
-                double timeForFrame = 1.0 / EngineParameters.ApproximateVocalFps;
-                int nextUpdateIndex = (int) Math.Floor(previousTime / timeForFrame) + 1;
-                double nextUpdateTime = nextUpdateIndex * EngineParameters.ApproximateVocalFps;
+                double frameDuration = 1.0 / EngineParameters.ApproximateVocalFps;
+                int nextUpdateIndex = (int) Math.Floor(previousTime / frameDuration) + 1;
+                double nextUpdateTime = nextUpdateIndex * frameDuration;
 
-                for (double time = nextUpdateTime; time < nextTime; time += timeForFrame)
+                for (double time = nextUpdateTime; time < nextTime; time += frameDuration)
                 {
                     QueueUpdateTime(time, "Bot Input");
                 }
