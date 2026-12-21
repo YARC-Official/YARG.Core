@@ -30,6 +30,15 @@ namespace YARG.Core.UnitTests.Parsing
             Assert.That(chart.VenueTrack.CameraCuts[1].Subject, Is.EqualTo(expectedSubject));
         }
 
+        [Test]
+        public void LastCutIsParsed()
+        {
+            var chart = ParseVenueTextEvents("[coop_all_far]", "[coop_g_near]");
+
+            Assert.That(chart.VenueTrack.CameraCuts, Has.Count.EqualTo(2));
+            Assert.That(chart.VenueTrack.CameraCuts[^1].Subject, Is.EqualTo(CameraCutSubject.Guitar));
+        }
+
         private static SongChart ParseVenueTextEvents(params string[] venueTextEvents)
         {
             var tempoTrack = new TrackChunk(new SetTempoEvent(500000));
