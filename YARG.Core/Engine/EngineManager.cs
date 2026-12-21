@@ -180,16 +180,16 @@ namespace YARG.Core.Engine
         public EngineContainer Register<TNoteType, TEngineParams, TEngineStats>(
             BaseEngine<TNoteType, TEngineParams, TEngineStats> engine,
             InstrumentDifficulty<TNoteType> instrumentDifficulty, SongChart chart, RockMeterPreset rockMeterPreset,
-            double inputCalibration = 0)
+            double engineTimeOffset = 0)
             where TNoteType : Note<TNoteType>
             where TEngineParams : BaseEngineParameters
             where TEngineStats : BaseStats, new() =>
-            Register(engine, instrumentDifficulty, 0, chart, rockMeterPreset, inputCalibration);
+            Register(engine, instrumentDifficulty, 0, chart, rockMeterPreset, engineTimeOffset);
 
         public EngineContainer Register<TNoteType, TEngineParams, TEngineStats>(
             BaseEngine<TNoteType, TEngineParams, TEngineStats> engine,
             InstrumentDifficulty<TNoteType> instrumentDifficulty, int harmonyIndex, SongChart chart,
-            RockMeterPreset rockMeterPreset, double inputCalibration = 0)
+            RockMeterPreset rockMeterPreset, double engineTimeOffset = 0)
             where TNoteType : Note<TNoteType>
             where TEngineParams : BaseEngineParameters
             where TEngineStats : BaseStats, new()
@@ -208,7 +208,7 @@ namespace YARG.Core.Engine
 
             var engineContainer = new EngineContainer<TNoteType, TEngineParams, TEngineStats>(engine,
                 instrumentDifficulty, harmonyIndex, chart, _nextEngineIndex++, this, rockMeterPreset,
-                inputCalibration);
+                engineTimeOffset);
 
             // _previousHappiness = rockMeterPreset.StartingHappiness;
 

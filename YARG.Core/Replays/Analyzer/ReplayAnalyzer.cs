@@ -245,8 +245,7 @@ namespace YARG.Core.Replays.Analyzer
 
             public void PlayParticipantUntil(EngineManager.EngineContainer container, double inputTime)
             {
-                PlayerPlayback playback = _playbacksByContainer[container];
-                playback.PlayUntilInputTime(inputTime);
+                _playbacksByContainer[container].PlayUntilInputTime(inputTime);
             }
         }
 
@@ -294,8 +293,9 @@ namespace YARG.Core.Replays.Analyzer
         private PlayerPlayback StartPlayback(ReplayFrame frame, EngineManager manager, bool stopAtReplayEnd)
         {
             var container = CreateAndRegisterEngine(frame, manager);
-            container.BaseEngine.SetSpeed(frame.EngineParameters.SongSpeed);
-            container.BaseEngine.Reset();
+            var engine = container.BaseEngine;
+            engine.SetSpeed(frame.EngineParameters.SongSpeed);
+            engine.Reset();
 
             double endEngineTime = double.PositiveInfinity;
             if (stopAtReplayEnd)
@@ -323,8 +323,8 @@ namespace YARG.Core.Replays.Analyzer
 
         private EngineManager.EngineContainer CreateAndRegisterEngine(ReplayFrame frame, EngineManager manager)
         {
-            bool isVocals = frame.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals;
-            if (!isVocals)
+            bool isVocalMode = frame.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals;
+            if (!isVocalMode)
             {
                 var engine = CreateEngine(frame.Profile, frame.EngineParameters);
                 return RegisterEngine(engine, manager, frame);
@@ -333,28 +333,29 @@ namespace YARG.Core.Replays.Analyzer
             var session = VocalReplaySessionResolver.Resolve(_chart, _replayInfo, frame);
             var vocal = VocalEngineFactory.Create(_chart, frame.Profile, session,
                 (VocalsEngineParameters) frame.EngineParameters, VocalEngineConsumer.Analyzer);
-            var rockMeter = _replayData.GetRockMeterPreset(frame.Profile.RockMeterPreset) ?? RockMeterPreset.Normal;
+            var rockMeterPreset = _replayData.GetRockMeterPreset(frame.Profile.RockMeterPreset)
+                ?? RockMeterPreset.Normal;
             return manager.Register(
                 engine: vocal.Engine,
                 instrumentDifficulty: vocal.RegistrationTrack,
                 harmonyIndex: vocal.RegistrationIndex,
                 chart: _chart,
-                rockMeterPreset: rockMeter,
-                inputCalibration: GetEngineTimeOffset(frame));
+                rockMeterPreset: rockMeterPreset,
+                engineTimeOffset: GetEngineTimeOffset(frame));
         }
 
         private EngineManager.EngineContainer RegisterEngine(BaseEngine engine, EngineManager manager, ReplayFrame frame)
         {
             var profile = frame.Profile;
             double engineTimeOffset = GetEngineTimeOffset(frame);
-            var rockMeterPreset = _replayData.GetRockMeterPreset(frame.Profile.RockMeterPreset)
+            var rockMeterPreset = _replayData.GetRockMeterPreset(profile.RockMeterPreset)
                 ?? RockMeterPreset.Normal;
-            switch (frame.Profile.GameMode)
+            switch (profile.GameMode)
             {
                 case GameMode.FiveFretGuitar:
                 {
-                    var notes = _chart.GetFiveFretTrack(frame.Profile.CurrentInstrument)
-                        .GetDifficulty(frame.Profile.CurrentDifficulty).Clone();
+                    var notes = _chart.GetFiveFretTrack(profile.CurrentInstrument)
+                        .GetDifficulty(profile.CurrentDifficulty).Clone();
                     profile.ApplyModifiers(notes, _chart.SyncTrack);
                     // TODO: Implement support for custom RockMeterPresets in replays
                     return manager.Register(
@@ -362,20 +363,20 @@ namespace YARG.Core.Replays.Analyzer
                         instrumentDifficulty: notes,
                         chart: _chart,
                         rockMeterPreset: rockMeterPreset,
-                        inputCalibration: engineTimeOffset);
+                        engineTimeOffset: engineTimeOffset);
                 }
                 case GameMode.SixFretGuitar:
                 {
                     // Must match gameplay note selection (GetSixFretPlayableDifficulty) or replays fail verification
-                    var notes = _chart.GetSixFretPlayableDifficulty(frame.Profile.CurrentInstrument,
-                        frame.Profile.CurrentDifficulty, frame.Profile.LeftyFlip).Clone();
+                    var notes = _chart.GetSixFretPlayableDifficulty(profile.CurrentInstrument,
+                        profile.CurrentDifficulty, profile.LeftyFlip).Clone();
                     profile.ApplyModifiers(notes, _chart.SyncTrack);
                     return manager.Register(
                         engine: (GuitarEngine)engine,
                         instrumentDifficulty: notes,
                         chart: _chart,
                         rockMeterPreset: rockMeterPreset,
-                        inputCalibration: engineTimeOffset);
+                        engineTimeOffset: engineTimeOffset);
                 }
                 case GameMode.FourLaneDrums:
                 case GameMode.FiveLaneDrums:
@@ -390,7 +391,7 @@ namespace YARG.Core.Replays.Analyzer
                         instrumentDifficulty: notes,
                         chart: _chart,
                         rockMeterPreset: rockMeterPreset,
-                        inputCalibration: engineTimeOffset);
+                        engineTimeOffset: engineTimeOffset);
                 }
                 case GameMode.ProKeys:
                 {
@@ -405,7 +406,7 @@ namespace YARG.Core.Replays.Analyzer
                             instrumentDifficulty: notes,
                             chart: _chart,
                             rockMeterPreset: rockMeterPreset,
-                            inputCalibration: engineTimeOffset);
+                            engineTimeOffset: engineTimeOffset);
                     }
 
                     // Five-Lane Keys
@@ -417,7 +418,7 @@ namespace YARG.Core.Replays.Analyzer
                         instrumentDifficulty: fiveLaneNotes,
                         chart: _chart,
                         rockMeterPreset: rockMeterPreset,
-                        inputCalibration: engineTimeOffset);
+                        engineTimeOffset: engineTimeOffset);
                 }
                 default:
                     throw new InvalidOperationException("Game mode not configured!");

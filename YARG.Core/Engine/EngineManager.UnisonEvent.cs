@@ -16,13 +16,13 @@ namespace YARG.Core.Engine
             public uint                          Tick                { get; }
             public uint                          TickEnd             { get; }
             public int                           PartCount           => ParticipantToPhrase.Count;
-            public int                           SuccessCount        => _successfulParticipants.Count;
+            public int                           SuccessCount        => _successfulEngineIds.Count;
 
             internal bool                        Decided             { get; private set; }
 
             public Dictionary<int, UnisonPhrase> ParticipantToPhrase { get; }
 
-            private readonly HashSet<int> _successfulParticipants = new();
+            private readonly HashSet<int> _successfulEngineIds = new();
 
             public UnisonEvent(double time, double timeEnd, uint tick, uint tickEnd)
             {
@@ -41,14 +41,14 @@ namespace YARG.Core.Engine
             public void RemovePlayer(EngineContainer engineContainer)
             {
                 ParticipantToPhrase.Remove(engineContainer.EngineId);
-                _successfulParticipants.Remove(engineContainer.EngineId);
+                _successfulEngineIds.Remove(engineContainer.EngineId);
             }
 
             public void MarkSuccess(EngineContainer engineContainer)
             {
                 YargLogger.LogFormatDebug("Player {0} successfully completed unison ending at time {1}",
                     engineContainer.EngineId, TimeEnd);
-                _successfulParticipants.Add(engineContainer.EngineId);
+                _successfulEngineIds.Add(engineContainer.EngineId);
             }
 
             public bool EveryoneSucceeded => SuccessCount == PartCount;
@@ -61,7 +61,7 @@ namespace YARG.Core.Engine
             public void Reset()
             {
                 Decided = false;
-                _successfulParticipants.Clear();
+                _successfulEngineIds.Clear();
             }
         }
 
@@ -358,18 +358,18 @@ namespace YARG.Core.Engine
             }
         }
 
-        public void AwardUnisonBonuses(double inputTime, Action<EngineContainer, double> updateEngine)
+        public void AwardUnisonBonuses(double inputTime, Action<EngineContainer, double> updateParticipant)
         {
             while (TryGetNextDueUnison(inputTime, out var dueUnison))
             {
-                DecideUnison(dueUnison, updateEngine);
+                DecideUnison(dueUnison, updateParticipant);
             }
         }
 
-        private void DecideUnison(DueUnison dueUnison, Action<EngineContainer, double> updateEngine)
+        private void DecideUnison(DueUnison dueUnison, Action<EngineContainer, double> updateParticipant)
         {
             UnisonEvent unison = dueUnison.Unison;
-            AdvanceParticipantsTo(unison, dueUnison.DecisionTime, updateEngine);
+            AdvanceParticipantsTo(unison, dueUnison.DecisionTime, updateParticipant);
             unison.MarkDecided();
 
             bool everyoneSucceeded = unison.EveryoneSucceeded;
@@ -384,14 +384,14 @@ namespace YARG.Core.Engine
         }
 
         private void AdvanceParticipantsTo(UnisonEvent unison, double inputTime,
-            Action<EngineContainer, double> updateEngine)
+            Action<EngineContainer, double> updateParticipant)
         {
             foreach (var engineContainer in _allEngines)
             {
                 bool isParticipant = unison.ParticipantToPhrase.ContainsKey(engineContainer.EngineId);
                 if (isParticipant)
                 {
-                    updateEngine(engineContainer, inputTime);
+                    updateParticipant(engineContainer, inputTime);
                 }
             }
         }

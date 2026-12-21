@@ -217,13 +217,13 @@ public class EngineManagerTester : EngineTester
             instrumentDifficulty: chart.FiveFretGuitar.GetDifficulty(Difficulty.Expert),
             chart: chart,
             rockMeterPreset: RockMeterPreset.Normal,
-            inputCalibration: 0.05);
+            engineTimeOffset: 0.05);
         var bassContainer = manager.Register(
             engine: bassEngine,
             instrumentDifficulty: chart.FiveFretBass.GetDifficulty(Difficulty.Expert),
             chart: chart,
             rockMeterPreset: RockMeterPreset.Normal,
-            inputCalibration: -0.02);
+            engineTimeOffset: -0.02);
 
         var unison = manager.UnisonEvents.First(e =>
             e.ParticipantToPhrase.ContainsKey(guitarContainer.EngineId) &&
