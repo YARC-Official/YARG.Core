@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using YARG.Core.Chart;
 using YARG.Core.Extensions;
@@ -120,6 +121,22 @@ namespace YARG.Core.Engine
         /// The percent of notes hit.
         /// </summary>
         public virtual float Percent => TotalNotes == 0 ? 1f : (float) NotesHit / TotalNotes;
+
+        /// <summary>
+        /// The performance percentage for the engine: score accuracy when accuracy scoring
+        /// is enabled without Star Power, otherwise the instrument's note-hit percentage.
+        /// </summary>
+        public float GetScorePercent(BaseEngineParameters engineParameters, int maxScoreWithoutStarPower)
+        {
+            if (!engineParameters.NoteScoreScalesWithAccuracy || engineParameters.StarPowerEnabled)
+            {
+                return Percent;
+            }
+
+            return maxScoreWithoutStarPower <= 0
+                ? 1f
+                : Math.Clamp(TotalScore / (float) maxScoreWithoutStarPower, 0f, 1f);
+        }
 
         /// <summary>
         /// Current amount of Star Power ticks the player has.
