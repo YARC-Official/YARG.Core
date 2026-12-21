@@ -40,6 +40,12 @@ namespace YARG.Core.Engine.Vocals
         public float PitchSang { get; protected set; }
 
         /// <summary>
+        /// Whether the latest sing input had no detectable pitch, such as a whisper. Such input can
+        /// only hit non-pitched notes, and <see cref="PitchSang"/> keeps its previous value.
+        /// </summary>
+        public bool IsSingingUnpitched { get; protected set; }
+
+        /// <summary>
         /// The amount of ticks in the current phrase.
         /// </summary>
         public uint? PhraseTicksTotal { get; protected set; }
@@ -75,6 +81,7 @@ namespace YARG.Core.Engine.Vocals
         {
             HasSang = false;
             PitchSang = 0f;
+            IsSingingUnpitched = false;
 
             PhraseTicksTotal = null;
             PhraseTicksHit = 0;
@@ -82,6 +89,21 @@ namespace YARG.Core.Engine.Vocals
             LastSingTick = 0;
 
             base.Reset(keepCurrentButtons);
+        }
+
+        protected void SingPitch(float pitch)
+        {
+            PitchSang = pitch;
+            IsSingingUnpitched = false;
+            HasSang = true;
+            OnSing?.Invoke(true);
+        }
+
+        protected void SingUnpitched()
+        {
+            IsSingingUnpitched = true;
+            HasSang = true;
+            OnSing?.Invoke(true);
         }
 
         public void BuildCountdownsFromSelectedPart()

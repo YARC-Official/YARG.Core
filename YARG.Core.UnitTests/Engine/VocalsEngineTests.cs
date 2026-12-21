@@ -3,6 +3,7 @@ using YARG.Core.Chart;
 using YARG.Core.Engine;
 using YARG.Core.Engine.Vocals;
 using YARG.Core.Engine.Vocals.Engines;
+using YARG.Core.Input;
 
 namespace YARG.Core.UnitTests.Engine;
 
@@ -75,6 +76,80 @@ public sealed class VocalsEngineTests
 
         Assert.That(hits, Is.EqualTo(10_000));
         Assert.That(allocated, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void UnpitchedVoice_HitsNonPitchedPhrase()
+    {
+        var engine = CreateSinglePhraseEngine(noteMidiPitch: -1);
+        bool? phraseHit = null;
+        engine.OnPhraseHit += (_, hit, _) => phraseHit = hit;
+
+        QueueUnpitchedVoiceAcrossPhrase(engine);
+        engine.Update(1.5);
+
+        Assert.That(phraseHit, Is.True);
+    }
+
+    [Test]
+    public void Pitch_HitsPitchedPhrase()
+    {
+        var engine = CreateSinglePhraseEngine(noteMidiPitch: 60);
+        bool? phraseHit = null;
+        engine.OnPhraseHit += (_, hit, _) => phraseHit = hit;
+
+        QueuePitchAcrossPhrase(engine, 60f);
+        engine.Update(1.5);
+
+        Assert.That(phraseHit, Is.True);
+    }
+
+    [Test]
+    public void UnpitchedVoice_MissesPitchedPhrase_EvenAfterAMatchingPitch()
+    {
+        var engine = CreateSinglePhraseEngine(noteMidiPitch: 60);
+        bool? phraseHit = null;
+        engine.OnPhraseHit += (_, hit, _) => phraseHit = hit;
+
+        var pitch = GameInput.Create(1.0 / 60.0, VocalsAction.Pitch, 60f);
+        engine.QueueInput(ref pitch);
+        QueueUnpitchedVoiceAcrossPhrase(engine, startFrame: 2);
+        engine.Update(1.5);
+
+        Assert.That(phraseHit, Is.False);
+        Assert.That(engine.PitchSang, Is.EqualTo(60f));
+    }
+
+    private static YargVocalsEngine CreateSinglePhraseEngine(int noteMidiPitch)
+    {
+        var phrase = new VocalNote(NoteFlags.None, false, 0.0, 1.0, 0, 960);
+        phrase.AddChildNote(new VocalNote(noteMidiPitch, 0, VocalNoteType.Lyric, 0.0, 1.0, 0, 960));
+
+        var chart = new InstrumentDifficulty<VocalNote>(Instrument.Vocals, Difficulty.Expert,
+            new() { phrase }, new(), new());
+
+        var syncTrack = new SyncTrack(480);
+        syncTrack.Tempos.Add(new TempoChange(120.0, 0.0, 0));
+
+        return new YargVocalsEngine(chart, syncTrack, EngineParameters, false);
+    }
+
+    private static void QueuePitchAcrossPhrase(YargVocalsEngine engine, float pitch)
+    {
+        for (int frame = 1; frame < 60; frame++)
+        {
+            var input = GameInput.Create(frame / 60.0, VocalsAction.Pitch, pitch);
+            engine.QueueInput(ref input);
+        }
+    }
+
+    private static void QueueUnpitchedVoiceAcrossPhrase(YargVocalsEngine engine, int startFrame = 1)
+    {
+        for (int frame = startFrame; frame < 60; frame++)
+        {
+            var input = GameInput.Create(frame / 60.0, VocalsAction.UnpitchedVoice, true);
+            engine.QueueInput(ref input);
+        }
     }
 
     [TestCase(false)]

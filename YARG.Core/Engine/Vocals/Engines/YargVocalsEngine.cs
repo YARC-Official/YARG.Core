@@ -31,9 +31,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             if (singNote is not null)
             {
                 // Bots are queued extra updates to account for in-between "inputs"
-                PitchSang = singNote.PitchAtSongTime(songTime);
-                HasSang = true;
-                OnSing?.Invoke(true);
+                SingPitch(singNote.PitchAtSongTime(songTime));
             }
             else
             {
@@ -59,10 +57,11 @@ namespace YARG.Core.Engine.Vocals.Engines
             }
             else if (action is VocalsAction.Pitch)
             {
-                HasSang = true;
-                PitchSang = gameInput.Axis;
-
-                OnSing?.Invoke(true);
+                SingPitch(gameInput.Axis);
+            }
+            else if (action is VocalsAction.UnpitchedVoice)
+            {
+                SingUnpitched();
             }
             else if (action is VocalsAction.StarPower)
             {
@@ -224,6 +223,12 @@ namespace YARG.Core.Engine.Vocals.Engines
             {
                 hitPercent = 1f;
                 return true;
+            }
+
+            if (IsSingingUnpitched)
+            {
+                hitPercent = 0f;
+                return false;
             }
 
             var expectedPitch = note.PitchAtSongTime(CurrentTime);
