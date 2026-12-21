@@ -45,7 +45,8 @@
         CrowdEnd1,
         CrowdEnd2,
         Chatter,
-        Rewind
+        Rewind,
+        FastForward
     }
 
     public enum DrumSfxSample
