@@ -41,10 +41,10 @@ namespace YARG.Core.Song.Cache
                     if (!group._updates.TryGetValue(name, out var node))
                     {
                         DateTime? lastWriteTime = null;
-                        var info = new FileInfo(Path.Combine(group._root.FullName, name, name + "_update.mid"));
-                        if (info.Exists)
+                        string? midiPath = FindFile(group._root.FullName, Path.Combine(name, name + "_update.mid"));
+                        if (midiPath != null)
                         {
-                            lastWriteTime = AbridgedFileInfo.NormalizedLastWrite(info);
+                            lastWriteTime = AbridgedFileInfo.NormalizedLastWrite(new FileInfo(midiPath));
                         }
                         group._updates.Add(name, node = (new List<YARGTextContainer<byte>>(), lastWriteTime));
                     }
@@ -60,6 +60,23 @@ namespace YARG.Core.Song.Cache
                 group = null!;
                 return false;
             }
+        }
+
+        public static string? FindFile(string root, string relativePath)
+        {
+            string path = Path.Combine(root, relativePath);
+            if (File.Exists(path))
+            {
+                return path;
+            }
+
+            string lowercasePath = Path.Combine(root, relativePath.ToLowerInvariant());
+            if (File.Exists(lowercasePath))
+            {
+                return lowercasePath;
+            }
+
+            return null;
         }
 
         public static void SerializeGroups(FileStream fileStream, List<CONUpdateGroup> groups)
