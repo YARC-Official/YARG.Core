@@ -40,6 +40,7 @@ namespace YARG.Core.Engine
 
             protected void OnStarPowerStatus(bool active)
             {
+                EngineManager.RecordPowerChange(this, active);
                 int count = EngineManager._starpowerCount;
                 count += active ? 1 : -1;
                 EngineManager.UpdateStarPowerCount(count);
@@ -47,6 +48,7 @@ namespace YARG.Core.Engine
 
             public virtual void UnsubscribeFromEvents()
             {
+                BaseEngine.BandSlot = null;
                 BaseEngine.OnCodaStart -= EngineManager.CodaStartHandler;
                 BaseEngine.OnCodaEnd -= EngineManager.CodaEndHandler;
             }
@@ -212,6 +214,7 @@ namespace YARG.Core.Engine
 
             // _previousHappiness = rockMeterPreset.StartingHappiness;
 
+            engine.BandSlot = engineContainer;
             _allEngines.Add(engineContainer);
             AddPlayerToUnisons(engineContainer, chart);
             engine.OnCodaStart += CodaStartHandler;
@@ -239,6 +242,7 @@ namespace YARG.Core.Engine
             _activeCodaCount = 0;
             _currentStarIndex = 0;
             _previousHappiness = 100f;
+            ClearBandTiming();
             _starpowerCount = 0;
             _activeCodaCount = 0;
             _happinessAdjustment = 0f;
@@ -292,6 +296,7 @@ namespace YARG.Core.Engine
         public void Unregister(EngineContainer engineContainer)
         {
             RemovePlayerFromUnisons(engineContainer);
+            ClearBandTiming();
             _allEngines.Remove(engineContainer);
             engineContainer.UnsubscribeFromEvents();
             RecalculateBandState();
