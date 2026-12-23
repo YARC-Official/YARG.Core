@@ -157,18 +157,7 @@ namespace YARG.Core.Engine.Keys
 
             YargLogger.LogFormatTrace("Overhit at {0}", CurrentTime);
 
-            // Break all active sustains
-            for (int i = 0; i < ActiveSustains.Count; i++)
-            {
-                var sustain = ActiveSustains[i];
-                ActiveSustains.RemoveAt(i);
-                YargLogger.LogFormatTrace("Ended sustain (end time: {0}) at {1}", sustain.GetEndTime(SyncTrack, 0), CurrentTime);
-                i--;
-
-                double finalScore = CalculateSustainPoints(ref sustain, CurrentTick);
-                EngineStats.CommittedScore += (int) Math.Ceiling(finalScore);
-                OnSustainEnd?.Invoke(sustain.Note, CurrentTime, sustain.HasFinishedScoring);
-            }
+            BreakActiveSustains();
 
             if (NoteIndex < Notes.Count)
             {

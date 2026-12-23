@@ -37,6 +37,27 @@ public class PreviewContextTests
     }
 
     [Test]
+    public async Task Create_PlaysSectionThatStartsAtZero()
+    {
+        using var cancellationTokenSource = new CancellationTokenSource();
+        var mixer = new FakeStemMixer(new FakeAudioManager(), length: 10);
+        var entry = new TestPreviewSongEntry(() => mixer);
+
+        using var context = await PreviewContext.Create(
+            entry,
+            volume: 1f,
+            speed: 1f,
+            delaySeconds: 0,
+            fadeDuration: 0,
+            false,
+            startTime: 0,
+            length: 5,
+            cancellationTokenSource.Token);
+
+        Assert.That(context, Is.Not.Null);
+    }
+
+    [Test]
     public async Task Create_DisposesMixerWhenCancelledAfterPreviewAudioLoads()
     {
         using var cancellationTokenSource = new CancellationTokenSource();

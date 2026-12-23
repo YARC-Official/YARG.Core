@@ -47,6 +47,8 @@ namespace YARG.Core.Engine
 
         public readonly TEngineStats EngineStats;
 
+        private double _starScoreMultiplier;
+
         protected InstrumentDifficulty<TNoteType> Chart;
 
         protected List<TNoteType> Notes;
@@ -128,10 +130,22 @@ namespace YARG.Core.Engine
             }
 
             SetInitialStats(IsSoloActive);
+            PopulateStarScoreThresholds(_starScoreMultiplier);
+            CurrentStarIndex = 0;
+
+            GetWaitCountdowns(Notes);
+            IsWaitCountdownActive = false;
+            CurrentWaitCountdownIndex = WaitCountdowns.FindIndex(countdown => countdown.TimeEnd > CurrentTime);
+            if (CurrentWaitCountdownIndex < 0)
+            {
+                CurrentWaitCountdownIndex = WaitCountdowns.Count;
+            }
         }
 
         private void SetInitialStats(bool replacing = false)
         {
+            EngineStats.TotalNotes = 0;
+
             if (TreatChordAsSeparate)
             {
                 foreach (var note in Notes)
@@ -180,6 +194,7 @@ namespace YARG.Core.Engine
 
         public void PopulateStarScoreThresholds(double scoreMultiplier = 1.0)
         {
+            _starScoreMultiplier = scoreMultiplier;
             StarScoreThresholds = CalculateStarScoreThresholds(EngineParameters.StarMultiplierThresholds, EngineParameters.SoloBonusStarMultiplierThresholds, BaseScore, EngineStats.MaxSoloBonusPoints, scoreMultiplier);
         }
 
@@ -1033,6 +1048,20 @@ namespace YARG.Core.Engine
             AddSustainScore(points);
             ulong timeAsUlong = UnsafeExtensions.DoubleToUInt64Bits(CurrentTime);
             YargLogger.LogFormatTrace("Added {0} points for end of sustain at {1} (0x{2}). Base Tick: {3}", points, CurrentTime, timeAsUlong.ToString("X"), sustain.BaseTick);
+        }
+
+        protected void BreakActiveSustains()
+        {
+            while (ActiveSustains.Count > 0)
+            {
+                ref var sustain = ref ActiveSustains[0];
+                if (!sustain.HasFinishedScoring)
+                {
+                    CommitSustainPoints(ref sustain, CurrentTick);
+                }
+
+                EndSustain(0, dropped: true, isEndOfSustain: false);
+            }
         }
 
         private void AddSustainScore(int points)

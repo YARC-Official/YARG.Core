@@ -318,6 +318,38 @@ public class MidReaderProcessListsTests
         Assert.That(notes.Select(note => note.drumPad), Is.EqualTo(new[] { DrumPad.Green }));
     }
 
+    [TestCase(YARG.Core.Difficulty.Medium, FourLaneDrumPad.YellowCymbal)]
+    [TestCase(YARG.Core.Difficulty.Hard, FourLaneDrumPad.RedDrum)]
+    [TestCase(YARG.Core.Difficulty.Expert, FourLaneDrumPad.RedDrum)]
+    public void LoadDrumsTrack_DiscoFlipStaysOnItsOwnDifficulty(YARG.Core.Difficulty difficulty, FourLaneDrumPad expected)
+    {
+        var settings = ParseSettings.Default_Midi;
+        settings.DrumsType = DrumsType.FourLane;
+        var events = new object[]
+        {
+            Text(0, "[mix 1 drums0d]"),
+            Note(192, 202, 73),
+            Note(192, 202, 85),
+            Note(192, 202, 97),
+        };
+
+        var song = MidReader.ReadMidi(ref settings, MakeMidi(MakeTrack(MidIOHelper.DRUMS_TRACK, events)));
+        var track = new MoonSongLoader(song, settings).LoadDrumsTrack(Instrument.ProDrums, null);
+
+        Assert.That((FourLaneDrumPad) track.GetDifficulty(difficulty).Notes.Single().Pad, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ReadMidi_KeepsVenueEventsAfterUnmatchedNoteOff()
+    {
+        var song = MidReader.ReadMidi(MakeMidi(MakeTrack(MidIOHelper.VENUE_TRACK,
+            Text(0, "[lighting (verse)]"),
+            Note(96, 100, 37)[1],
+            Text(192, "[lighting (chorus)]"))));
+
+        Assert.That(song.venue.Select(venue => venue.tick), Is.EqualTo(new uint[] { 0, 192 }));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void LoadDrumsTrack_Loads101AtTheTickOf100AsABlueTom(bool discoFlip)

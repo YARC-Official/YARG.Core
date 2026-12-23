@@ -417,6 +417,8 @@ namespace YARG.Core.Song
             stream.Write(_metadata.VenueHint);
             stream.Write(_metadata.VocalCharacterHint);
             stream.Write((int) _metadata.VocalGender, Endianness.Little);
+            stream.Write(_metadata.VocalScrollSpeedScalingFactor.HasValue);
+            stream.Write(_metadata.VocalScrollSpeedScalingFactor.GetValueOrDefault(), Endianness.Little);
 
             stream.Write(_metadata.CoveredBy);
             stream.Write(_metadata.LoadingPhrase);
@@ -527,6 +529,9 @@ namespace YARG.Core.Song
             _metadata.VenueHint = stream.ReadString();
             _metadata.VocalCharacterHint = stream.ReadString();
             _metadata.VocalGender = (VocalGender) stream.Read<int>(Endianness.Little);
+            bool hasVocalScrollSpeed = stream.ReadBoolean();
+            float vocalScrollSpeed = stream.Read<float>(Endianness.Little);
+            _metadata.VocalScrollSpeedScalingFactor = hasVocalScrollSpeed ? vocalScrollSpeed : null;
 
             _metadata.CoveredBy = stream.ReadString();
             _metadata.LoadingPhrase = stream.ReadString();
