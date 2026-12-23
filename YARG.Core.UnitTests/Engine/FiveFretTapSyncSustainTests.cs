@@ -337,6 +337,46 @@ public class FiveFretTapSyncSustainTests
     }
 
     [Test]
+    public void DifferentFretAtSustainEnd_DoesNotRebaseAlreadyScoredHold([Values] bool updateJustBeforeEnd)
+    {
+        var notes = new List<GuitarNote>
+        {
+            Note(FiveFretGuitarFret.Green, GuitarNoteType.Strum, 1.0, 1440, GuitarNoteFlags.ExtendedSustain),
+            Note(FiveFretGuitarFret.Red, GuitarNoteType.Strum, 2.5),
+        };
+        Link(notes);
+        var track = new InstrumentDifficulty<GuitarNote>(Instrument.FiveFretGuitar, Difficulty.Expert,
+            notes, new(), new());
+        var engine = new TestEngine(track, SyncTrack(), Parameters());
+        foreach (var (time, action, pressed) in HoldGreen)
+        {
+            var input = GameInput.Create(time, action, pressed);
+            engine.QueueInput(ref input);
+        }
+
+        // The hold pays all 75 points at burst (2.375 s) but remains active until tick 2400.
+        engine.Update(2.4);
+        Assert.That(engine.SustainScore, Is.EqualTo(75));
+        Assert.That(engine.ActiveSustainCount, Is.EqualTo(1));
+        var fret = GameInput.Create(2.45, GuitarAction.RedFret, true);
+        engine.QueueInput(ref fret);
+        engine.Update(2.45);
+        if (updateJustBeforeEnd)
+        {
+            // A render frame just before the strum can round to the end tick.
+            engine.Update(2.4999);
+        }
+
+        var strum = GameInput.Create(2.5, GuitarAction.StrumUp, true);
+        engine.QueueInput(ref strum);
+        engine.Update(2.6);
+
+        Assert.That(engine.Hits, Is.EqualTo(2));
+        Assert.That(engine.SustainScore, Is.EqualTo(75));
+        Assert.That(engine.Score, Is.EqualTo(175));
+    }
+
+    [Test]
     public void TapNote_AfterBurst_DoesNotDoubleScoreSustain()
     {
         // Green sustain 1.0-2.5 s bursts at 2.375 s. The tap at 2.48 s hits at its front end (~2.42 s),

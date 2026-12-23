@@ -1413,6 +1413,13 @@ namespace YARG.Core.Engine
             for (int i = 0; i < ActiveSustains.Count; i++)
             {
                 ref var sustain = ref ActiveSustains[i];
+                // A burst pays through TickEnd, but the hold stays active for hit logic.
+                // A multiplier update before removal must not pay those ticks again.
+                if (sustain.HasFinishedScoring)
+                {
+                    continue;
+                }
+
                 // Don't rebase sustains that haven't started yet
                 if (baseTick < sustain.BaseTick)
                 {
