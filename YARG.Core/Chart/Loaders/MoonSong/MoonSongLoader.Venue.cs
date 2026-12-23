@@ -299,6 +299,7 @@ namespace YARG.Core.Chart
 
                 // Having no length, this is a text event, so we must track it until we get called again
                 currentEvent = moonEvent;
+                currentType = type;
                 isTransitionStart = false;
                 return;
             }

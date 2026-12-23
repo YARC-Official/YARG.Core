@@ -440,7 +440,7 @@ namespace MoonscraperChartEditor.Song.IO
                         if (!TryFindMatchingNote(unpairedNoteQueue, note, out var noteStart, out long startTick, out int startIndex))
                         {
                             YargLogger.LogFormatDebug("Found note off with no corresponding note on at tick {0}!", absoluteTime);
-                            return;
+                            continue;
                         }
                         unpairedNoteQueue.RemoveAt(startIndex);
 

@@ -124,7 +124,7 @@ namespace YARG.Core.Audio
             CancellationToken token
         )
         {
-            if (startTime == 0 || length == 0)
+            if (length == 0)
             {
                 return null;
             }
