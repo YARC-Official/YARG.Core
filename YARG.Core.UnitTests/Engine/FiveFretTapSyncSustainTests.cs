@@ -6,6 +6,7 @@ using YARG.Core.Chart;
 using YARG.Core.Engine;
 using YARG.Core.Engine.Guitar;
 using YARG.Core.Engine.Guitar.Engines;
+using YARG.Core.Game;
 using YARG.Core.Input;
 
 namespace YARG.Core.UnitTests.Engine;
@@ -121,6 +122,45 @@ public class FiveFretTapSyncSustainTests
         }
 
         return engine;
+    }
+
+    [TestCase(30)]
+    [TestCase(60)]
+    [TestCase(120)]
+    [TestCase(144)]
+    public void BotWaitsForSameFretTapAfterStrummedSustain(int fps)
+    {
+        var sync = new SyncTrack(480);
+        sync.Tempos.Add(new TempoChange(240, 0, 0));
+        sync.TimeSignatures.Add(new TimeSignatureChange(4, 4, 0.0, 0, 0, 0, 0, 0));
+
+        // The tap window opens at 1.930 s, just before the sustain bursts at 1.9333 s.
+        // A tap triggered by the previous strum can cut the sustain on faster frames.
+        var notes = new List<GuitarNote>
+        {
+            new(FiveFretGuitarFret.Green, GuitarNoteType.Strum, GuitarNoteFlags.None, NoteFlags.None,
+                1, 1912 / 1920.0, 1920, 1912),
+            new(FiveFretGuitarFret.Green, GuitarNoteType.Tap, GuitarNoteFlags.None, NoteFlags.None,
+                2, 0, 3840, 0),
+        };
+        Link(notes);
+        var chart = new InstrumentDifficulty<GuitarNote>(Instrument.FiveFretGuitar, Difficulty.Expert,
+            notes, new(), new());
+        var thresholds = new[] { 0.06f, 0.12f, 0.2f, 0.47f, 0.78f, 1.15f };
+        var parameters = EnginePreset.Default.FiveFretGuitar.Create(thresholds, thresholds, false);
+        var engine = new YargFiveFretGuitarEngine(chart, sync, parameters, true);
+        engine.SetSpeed(1);
+        double lastHitTime = 0;
+        engine.OnNoteHit += (_, _) => lastHitTime = engine.CurrentTime;
+
+        for (int frame = 0; frame <= 3 * fps; frame++)
+        {
+            engine.Update((double) frame / fps);
+        }
+
+        Assert.That(engine.BaseStats.NotesHit, Is.EqualTo(2));
+        Assert.That(engine.BaseStats.SustainScore, Is.EqualTo(100));
+        Assert.That(lastHitTime, Is.EqualTo(notes[1].Time));
     }
 
     private static string First(List<(double time, int count)> list) =>
