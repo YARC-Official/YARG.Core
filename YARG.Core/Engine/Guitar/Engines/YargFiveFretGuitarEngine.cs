@@ -42,7 +42,7 @@ namespace YARG.Core.Engine.Guitar.Engines
 
             if (NoteIndex < Notes.Count)
             {
-                IsStarPowerInputActive = CanStarPowerActivate && !IsStarPowerInputActive;
+                IsStarPowerInputActive = true;
 
                 var note = Notes[NoteIndex];
 
