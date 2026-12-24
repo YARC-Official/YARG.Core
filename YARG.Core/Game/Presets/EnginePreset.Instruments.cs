@@ -135,6 +135,7 @@ namespace YARG.Core.Game
                     HopoLeniency = HopoLeniency,
                     StrumLeniency = StrumLeniency,
                     StrumLeniencySmall = StrumLeniencySmall,
+                    SustainDropLeniency = SustainDropLeniency,
                     HitWindow = HitWindow.Copy(),
                     SoloTaps = SoloTaps,
                     NoStarPowerOverlap = NoStarPowerOverlap,
@@ -284,6 +285,7 @@ namespace YARG.Core.Game
                     HitPercentM = HitPercentM,
                     HitPercentH = HitPercentH,
                     HitPercentX = HitPercentX,
+                    PercussionHitWindow = PercussionHitWindow,
                 };
             }
 
@@ -362,6 +364,7 @@ namespace YARG.Core.Game
                     NoStarPowerOverlap = NoStarPowerOverlap,
                     ChordStaggerWindow = ChordStaggerWindow,
                     FatFingerWindow = FatFingerWindow,
+                    SustainDropLeniency = SustainDropLeniency,
                     EnableLanes = EnableLanes,
                     ReleaseKeysCanHitNotes = ReleaseKeysCanHitNotes,
                     HitWindow = HitWindow.Copy(),

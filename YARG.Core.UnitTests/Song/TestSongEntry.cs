@@ -10,6 +10,7 @@ internal sealed class TestSongEntry : SongEntry
     private string _sortBasedLocation = "test-location";
     private string _actualLocation = "test-location";
     private SongChart? _chart;
+    private FixedArray<byte>? _miloData;
 
     public int LoadChartCallCount { get; private set; }
 
@@ -32,6 +33,11 @@ internal sealed class TestSongEntry : SongEntry
     public void SetChart(SongChart? chart)
     {
         _chart = chart;
+    }
+
+    public void SetMiloData(FixedArray<byte> miloData)
+    {
+        _miloData = miloData;
     }
 
     public void SetMetadata(
@@ -158,7 +164,7 @@ internal sealed class TestSongEntry : SongEntry
 
     public override BackgroundResult? LoadBackground(bool censoringEnabled, bool excludeYarground = false) => null;
 
-    public override FixedArray<byte>? LoadMiloData() => null;
+    public override FixedArray<byte>? LoadMiloData() => _miloData;
 
     public override FixedArray<byte>? LoadVocData() => null;
 }

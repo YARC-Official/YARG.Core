@@ -480,7 +480,7 @@ namespace YARG.Core.Chart
                     }
 
                     if (note.Fret != (int) FiveFretGuitarFret.Open &&
-                        (note.Fret > maxFretAllowed || note.Tick < laneEndTicks[note.Fret - shiftAmount]))
+                        (note.Fret > maxFretAllowed || note.Tick < laneEndTicks[note.Fret + shiftAmount]))
                     {
                         // This will automatically create a mask with all the frets pre-shifted
                         // if child notes still exist.
@@ -671,7 +671,7 @@ namespace YARG.Core.Chart
                             }
                         }
 
-                        if (activationPhrase != null)
+                        if (activationPhrase != null && index < difficulty.Notes.Count)
                         {
                             activationPhrase.TimeLength = difficulty.Notes[index].Time - activationPhrase.Time;
                             activationPhrase.TickLength = difficulty.Notes[index].Tick - activationPhrase.Tick;

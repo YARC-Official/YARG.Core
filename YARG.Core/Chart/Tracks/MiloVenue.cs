@@ -70,7 +70,7 @@ namespace YARG.Core.Chart
             miloData.Dispose();
 
 
-            for (; _rawEventIndex < _rawEvents.Count; _rawEventIndex++)
+            while (_rawEventIndex < _rawEvents.Count)
             {
                 // Dispatch to processing function based on type, we will regain control when all of that type are done
                 var rawEvent = _rawEvents[_rawEventIndex];
