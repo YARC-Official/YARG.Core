@@ -134,6 +134,11 @@ namespace YARG.Core.Engine
             CurrentStarIndex = 0;
 
             GetWaitCountdowns(Notes);
+            ResyncWaitCountdownIndex();
+        }
+
+        protected void ResyncWaitCountdownIndex()
+        {
             IsWaitCountdownActive = false;
             CurrentWaitCountdownIndex = WaitCountdowns.FindIndex(countdown => countdown.TimeEnd > CurrentTime);
             if (CurrentWaitCountdownIndex < 0)
