@@ -392,8 +392,10 @@ namespace YARG.Core.UnitTests.Parsing
         }
 
         [Test]
-        public void GuitarProcessList_PairsNestedSoloEventsWithClosestPreviousStart()
+        public void GuitarProcessList_CutsTheOuterOfNestedSolosWhereTheInnerStarts()
         {
+            // The soloend at 200 ends the solo from 150, and the one at 300 the solo from 100. The solo from 100 is
+            // then cut to end before 150, and the solo from 150 extended to 300.
             var chartText = ChartText.Chart(
                 ChartText.SongSection(),
                 ChartText.SyncSection(),
@@ -410,9 +412,9 @@ namespace YARG.Core.UnitTests.Parsing
             {
                 Assert.That(phrases, Has.Count.EqualTo(2));
                 Assert.That(phrases, Has.One.Matches<MoonPhrase>(phrase =>
-                    phrase is { tick: 150, length: 50, type: MoonPhrase.Type.Solo }));
+                    phrase is { tick: 100, length: 49, type: MoonPhrase.Type.Solo }));
                 Assert.That(phrases, Has.One.Matches<MoonPhrase>(phrase =>
-                    phrase is { tick: 100, length: 200, type: MoonPhrase.Type.Solo }));
+                    phrase is { tick: 150, length: 150, type: MoonPhrase.Type.Solo }));
             }
         }
 
@@ -477,8 +479,10 @@ namespace YARG.Core.UnitTests.Parsing
         }
 
         [Test]
-        public void GuitarProcessList_PairsSameTickNestedSoloEndWithClosestPreviousStart()
+        public void GuitarProcessList_CutsTheOuterSoloWhereASameTickNestedSoloStarts()
         {
+            // The soloend at 200 ends the solo from 200, and the one at 299 the solo from 100, which is then cut to
+            // end before 200; the solo from 200 is extended to 299.
             var chartText = ChartText.Chart(
                 ChartText.SongSection(),
                 ChartText.SyncSection(),
@@ -495,9 +499,9 @@ namespace YARG.Core.UnitTests.Parsing
             {
                 Assert.That(phrases, Has.Count.EqualTo(2));
                 Assert.That(phrases, Has.One.Matches<MoonPhrase>(phrase =>
-                    phrase is { tick: 100, length: 199, type: MoonPhrase.Type.Solo }));
+                    phrase is { tick: 100, length: 99, type: MoonPhrase.Type.Solo }));
                 Assert.That(phrases, Has.One.Matches<MoonPhrase>(phrase =>
-                    phrase is { tick: 200, length: 0, type: MoonPhrase.Type.Solo }));
+                    phrase is { tick: 200, length: 99, type: MoonPhrase.Type.Solo }));
             }
         }
 
@@ -521,6 +525,227 @@ namespace YARG.Core.UnitTests.Parsing
                     text is { tick: 480, text: "test" }));
                 Assert.That(chart.specialPhrases, Has.One.Matches<MoonPhrase>(phrase =>
                     phrase is { tick: 500, length: 0, type: MoonPhrase.Type.Solo }));
+            }
+        }
+
+        private const NoteFlags STAR_POWER_FLAGS = NoteFlags.StarPower | NoteFlags.StarPowerStart | NoteFlags.StarPowerEnd;
+        private const NoteFlags SOLO_FLAGS = NoteFlags.Solo | NoteFlags.SoloStart | NoteFlags.SoloEnd;
+
+        private static (uint Tick, uint Length)[] PhrasesOf(InstrumentDifficulty<GuitarNote> difficulty, PhraseType type)
+        {
+            return difficulty.Phrases.Where(phrase => phrase.Type == type)
+                .Select(phrase => (phrase.Tick, phrase.TickLength)).ToArray();
+        }
+
+        private static (uint Tick, NoteFlags Flags)[] FlagsOf(InstrumentDifficulty<GuitarNote> difficulty, NoteFlags mask)
+        {
+            return difficulty.Notes.Select(note => (note.Tick, note.Flags & mask)).ToArray();
+        }
+
+        [Test]
+        public void StarPower_NestedPhrase_CutsTheOuterPhraseAndExtendsTheNestedOne()
+        {
+            var chartText = ChartText.Chart(
+                ChartText.SongSection(),
+                ChartText.SyncSection(),
+                ChartText.Section("ExpertSingle",
+                    "0 = N 0 0",
+                    "0 = S 2 768",
+                    "192 = N 1 0",
+                    "192 = S 2 192",
+                    "384 = N 2 0",
+                    "576 = N 3 0",
+                    "768 = N 4 0"));
+
+            var expert = LoadFiveFretGuitarTrack(chartText).GetDifficulty(YargDifficulty.Expert);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(PhrasesOf(expert, PhraseType.StarPower), Is.EqualTo(new[]
+                {
+                    (0u, 192u),
+                    (192u, 576u),
+                }));
+                Assert.That(FlagsOf(expert, STAR_POWER_FLAGS), Is.EqualTo(new[]
+                {
+                    (0u, STAR_POWER_FLAGS),
+                    (192u, NoteFlags.StarPower | NoteFlags.StarPowerStart),
+                    (384u, NoteFlags.StarPower),
+                    (576u, NoteFlags.StarPower | NoteFlags.StarPowerEnd),
+                    (768u, NoteFlags.None),
+                }));
+            }
+        }
+
+        [Test]
+        public void StarPower_PhraseStartingInsideAnotherAndEndingAfterIt_CutsTheEarlierPhrase()
+        {
+            var chartText = ChartText.Chart(
+                ChartText.SongSection(),
+                ChartText.SyncSection(),
+                ChartText.Section("ExpertSingle",
+                    "0 = N 0 0",
+                    "0 = S 2 384",
+                    "192 = N 1 0",
+                    "192 = S 2 384",
+                    "384 = N 2 0",
+                    "576 = N 3 0"));
+
+            var expert = LoadFiveFretGuitarTrack(chartText).GetDifficulty(YargDifficulty.Expert);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(PhrasesOf(expert, PhraseType.StarPower), Is.EqualTo(new[]
+                {
+                    (0u, 192u),
+                    (192u, 384u),
+                }));
+                Assert.That(FlagsOf(expert, STAR_POWER_FLAGS), Is.EqualTo(new[]
+                {
+                    (0u, STAR_POWER_FLAGS),
+                    (192u, NoteFlags.StarPower | NoteFlags.StarPowerStart),
+                    (384u, NoteFlags.StarPower | NoteFlags.StarPowerEnd),
+                    (576u, NoteFlags.None),
+                }));
+            }
+        }
+
+        [Test]
+        public void StarPower_TwoPhrasesOnOneTickAroundAnotherPhrase_BecomeOnePhraseToTheFurthestEnd()
+        {
+            // Another phrase is written between them
+            var chartText = ChartText.Chart(
+                ChartText.SongSection(),
+                ChartText.SyncSection(),
+                ChartText.Section("ExpertSingle",
+                    "0 = N 0 0",
+                    "0 = S 2 384",
+                    "0 = S 0 384",
+                    "0 = S 2 192",
+                    "192 = N 1 0",
+                    "384 = N 2 0"));
+
+            var expert = LoadFiveFretGuitarTrack(chartText).GetDifficulty(YargDifficulty.Expert);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(PhrasesOf(expert, PhraseType.StarPower), Is.EqualTo(new[]
+                {
+                    (0u, 384u),
+                }));
+                Assert.That(FlagsOf(expert, STAR_POWER_FLAGS), Is.EqualTo(new[]
+                {
+                    (0u, NoteFlags.StarPower | NoteFlags.StarPowerStart),
+                    (192u, NoteFlags.StarPower | NoteFlags.StarPowerEnd),
+                    (384u, NoteFlags.None),
+                }));
+            }
+        }
+
+        [TestCase("S 2 336", "S 2 144", Description = "The longer phrase is written first")]
+        [TestCase("S 2 144", "S 2 336", Description = "The longer phrase is written last")]
+        public void StarPower_TwoPhrasesOnOneTickBackToBack_KeepTheLongerPhrase(string first, string second)
+        {
+            var chartText = ChartText.Chart(
+                ChartText.SongSection(),
+                ChartText.SyncSection(),
+                ChartText.Section("ExpertSingle",
+                    "576 = N 0 0",
+                    $"576 = {first}",
+                    $"576 = {second}",
+                    "720 = N 1 0",
+                    "912 = N 2 0"));
+
+            var expert = LoadFiveFretGuitarTrack(chartText).GetDifficulty(YargDifficulty.Expert);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(PhrasesOf(expert, PhraseType.StarPower), Is.EqualTo(new[]
+                {
+                    (576u, 336u),
+                }));
+                Assert.That(FlagsOf(expert, STAR_POWER_FLAGS), Is.EqualTo(new[]
+                {
+                    (576u, NoteFlags.StarPower | NoteFlags.StarPowerStart),
+                    (720u, NoteFlags.StarPower | NoteFlags.StarPowerEnd),
+                    (912u, NoteFlags.None),
+                }));
+            }
+        }
+
+        [Test]
+        public void Solo_NestedSolos_CutTheOuterSoloAndExtendTheNestedOne()
+        {
+            var chartText = ChartText.Chart(
+                ChartText.SongSection(),
+                ChartText.SyncSection(),
+                ChartText.Section("ExpertSingle",
+                    $"0 = E \"{TextEvents.SOLO_START}\"",
+                    "0 = N 0 0",
+                    $"192 = E \"{TextEvents.SOLO_START}\"",
+                    "192 = N 1 0",
+                    "384 = N 2 0",
+                    $"384 = E \"{TextEvents.SOLO_END}\"",
+                    "576 = N 3 0",
+                    "768 = N 4 0",
+                    $"768 = E \"{TextEvents.SOLO_END}\"",
+                    "960 = N 0 0"));
+
+            var expert = LoadFiveFretGuitarTrack(chartText).GetDifficulty(YargDifficulty.Expert);
+
+            using (Assert.EnterMultipleScope())
+            {
+                // A .chart solo's length leaves out its end tick, which it covers
+                Assert.That(PhrasesOf(expert, PhraseType.Solo), Is.EqualTo(new[]
+                {
+                    (0u, 191u),
+                    (192u, 576u),
+                }));
+                Assert.That(FlagsOf(expert, SOLO_FLAGS), Is.EqualTo(new[]
+                {
+                    (0u, SOLO_FLAGS),
+                    (192u, NoteFlags.Solo | NoteFlags.SoloStart),
+                    (384u, NoteFlags.Solo),
+                    (576u, NoteFlags.Solo),
+                    (768u, NoteFlags.Solo | NoteFlags.SoloEnd),
+                    (960u, NoteFlags.None),
+                }));
+            }
+        }
+
+        [Test]
+        public void Solo_SoloStartingOnTheTickTheLastOneEnds_TakesThatTick()
+        {
+            // Both solos cover tick 192, so the first ends on its note before 192
+            var chartText = ChartText.Chart(
+                ChartText.SongSection(),
+                ChartText.SyncSection(),
+                ChartText.Section("ExpertSingle",
+                    $"0 = E \"{TextEvents.SOLO_START}\"",
+                    "0 = N 0 0",
+                    "96 = N 1 0",
+                    $"192 = E \"{TextEvents.SOLO_END}\"",
+                    $"192 = E \"{TextEvents.SOLO_START}\"",
+                    "192 = N 2 0",
+                    "288 = N 3 0",
+                    $"384 = E \"{TextEvents.SOLO_END}\""));
+
+            var expert = LoadFiveFretGuitarTrack(chartText).GetDifficulty(YargDifficulty.Expert);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(PhrasesOf(expert, PhraseType.Solo), Is.EqualTo(new[]
+                {
+                    (0u, 191u),
+                    (192u, 192u),
+                }));
+                Assert.That(FlagsOf(expert, SOLO_FLAGS), Is.EqualTo(new[]
+                {
+                    (0u, NoteFlags.Solo | NoteFlags.SoloStart),
+                    (96u, NoteFlags.Solo | NoteFlags.SoloEnd),
+                    (192u, NoteFlags.Solo | NoteFlags.SoloStart),
+                    (288u, NoteFlags.Solo | NoteFlags.SoloEnd),
+                }));
             }
         }
 
