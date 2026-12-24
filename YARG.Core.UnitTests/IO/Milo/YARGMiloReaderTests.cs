@@ -203,7 +203,7 @@ public class YARGMiloReaderTests
         Assert.That(file.ReadOnlySpan.ToArray(), Is.EqualTo(expected));
     }
 
-    private static FixedArray<byte> CreateMiloFile(MiloDirectorySpec root,
+    internal static FixedArray<byte> CreateMiloFile(MiloDirectorySpec root,
         MiloContainerType containerType = MiloContainerType.MiloA,
         params MiloBlockSpec[] blockSpecs)
     {
@@ -443,7 +443,7 @@ public class YARGMiloReaderTests
         return buffer;
     }
 
-    private sealed class MiloDirectorySpec
+    internal sealed class MiloDirectorySpec
     {
         public string Name { get; init; } = "dir";
 
@@ -466,7 +466,7 @@ public class YARGMiloReaderTests
         MiloD,
     }
 
-    private readonly record struct MiloBlockSpec(bool Compressed);
+    internal readonly record struct MiloBlockSpec(bool Compressed);
 
-    private sealed record MiloFileSpec(string Name, string Value, byte[] Data);
+    internal sealed record MiloFileSpec(string Name, string Value, byte[] Data);
 }

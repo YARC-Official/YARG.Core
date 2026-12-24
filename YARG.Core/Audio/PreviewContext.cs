@@ -95,11 +95,12 @@ namespace YARG.Core.Audio
                     previewLength = previewEndTime - previewStartTime;
                 }
 
-                if (fadeDuration > previewLength / 4)
+                double playbackDuration = previewLength / speed;
+                if (fadeDuration > playbackDuration / 4)
                 {
-                    fadeDuration = previewLength / 4;
+                    fadeDuration = playbackDuration / 4;
                 }
-                return new PreviewContext(mixer, previewStartTime, previewLength, fadeDuration, volume, token);
+                return new PreviewContext(mixer, previewStartTime, playbackDuration, fadeDuration, volume, token);
             }
             catch (OperationCanceledException)
             {
@@ -152,11 +153,12 @@ namespace YARG.Core.Audio
 
                 double previewLength = startTime + length > mixer.Length ? mixer.Length - startTime : length;
 
-                if (fadeDuration > previewLength / 4)
+                double playbackDuration = previewLength / speed;
+                if (fadeDuration > playbackDuration / 4)
                 {
-                    fadeDuration = previewLength / 4;
+                    fadeDuration = playbackDuration / 4;
                 }
-                return new PreviewContext(mixer, startTime, previewLength, fadeDuration, volume, token);
+                return new PreviewContext(mixer, startTime, playbackDuration, fadeDuration, volume, token);
             }
             catch (OperationCanceledException)
             {

@@ -58,6 +58,29 @@ public class PreviewContextTests
     }
 
     [Test]
+    public async Task Preview_AtSlowSpeed_PlaysTheWholeSectionBeforeFadingOut()
+    {
+        using var cancellationTokenSource = new CancellationTokenSource();
+        var mixer = new FakeStemMixer(new FakeAudioManager(), length: 10);
+        var entry = new TestPreviewSongEntry(() => mixer);
+
+        using var context = await PreviewContext.Create(
+            entry,
+            volume: 1f,
+            speed: 0.1f,
+            delaySeconds: 0,
+            fadeDuration: 0,
+            false,
+            startTime: 0,
+            length: 0.2,
+            cancellationTokenSource.Token);
+
+        await Task.Delay(700);
+
+        Assert.That(mixer.FadeOutCallCount, Is.Zero);
+    }
+
+    [Test]
     public async Task Create_DisposesMixerWhenCancelledAfterPreviewAudioLoads()
     {
         using var cancellationTokenSource = new CancellationTokenSource();

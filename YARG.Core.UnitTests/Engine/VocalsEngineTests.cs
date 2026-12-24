@@ -3,6 +3,7 @@ using YARG.Core.Chart;
 using YARG.Core.Engine;
 using YARG.Core.Engine.Vocals;
 using YARG.Core.Engine.Vocals.Engines;
+using YARG.Core.Input;
 
 namespace YARG.Core.UnitTests.Engine;
 
@@ -209,6 +210,36 @@ public sealed class VocalsEngineTests
 
         Assert.That(engine.Countdowns.Select(c => (c.Time, c.TimeEnd)),
             Is.EqualTo(new[] { (5d, 80d) }));
+    }
+
+    [TestCase(0.5)]
+    [TestCase(1.0)]
+    [TestCase(1.5)]
+    [TestCase(2.0)]
+    public void SingingEveryMicFrameOnPitch_CompletesPhraseAtAnySpeed(double speed)
+    {
+        const double MIC_FRAMES_PER_SECOND = 60.0;
+        const double PHRASE_END = 6.0;
+        var phrase = Phrase(0, PHRASE_END, Lyric(1, 4));
+        var syncTrack = new SyncTrack(480);
+        syncTrack.Tempos.Add(new TempoChange(120, 0, 0));
+        var parameters = new VocalsEngineParameters(new HitWindowSettings(0.1, 0.1, 1.0, false, 0, 1, 1, 0, 0), 4,
+            StarMultiplierThresholds, SoloBonusStarMultiplierThresholds, 1.5f, 0.5f, 0.75, MIC_FRAMES_PER_SECOND, true, 1000);
+        var engine = new TestVocalsEngine(new InstrumentDifficulty<VocalNote>(Instrument.Vocals, Difficulty.Expert,
+            new() { phrase }, new(), new()), syncTrack, parameters);
+        engine.SetSpeed(speed);
+        var results = new List<bool>();
+        engine.OnPhraseHit += (_, fullPoints, _) => results.Add(fullPoints);
+
+        for (double time = 0; time < PHRASE_END; time += speed / MIC_FRAMES_PER_SECOND)
+        {
+            var input = GameInput.Create(time, VocalsAction.Pitch, 60f);
+            engine.QueueInput(ref input);
+            engine.Update(time);
+        }
+        engine.Update(PHRASE_END + 1);
+
+        Assert.That(results, Is.EqualTo(new[] { true }));
     }
 
     private static VocalNote Lyric(double time, double length) =>

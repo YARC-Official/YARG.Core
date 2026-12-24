@@ -57,6 +57,9 @@ namespace YARG.Core.Engine.Keys
             FatFingerKey = null;
             FatFingerTimer.Reset();
             FatFingerNote = null;
+
+            IsGlissandoActive = false;
+            ActiveSustains.Clear();
         }
 
         protected override bool CanSustainHold(ProKeysNote note)

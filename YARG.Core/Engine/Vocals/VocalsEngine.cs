@@ -103,6 +103,8 @@ namespace YARG.Core.Engine.Vocals
         protected bool HasPhraseEnded(VocalNote phrase) => SchedulePhraseEnds
             ? CurrentTime >= PhraseTransitionTime(phrase) : CurrentTick > phrase.TickEnd;
 
+        protected double SingLeniency => Math.Max(EngineParameters.SongSpeed, 1.0) / EngineParameters.ApproximateVocalFps;
+
         protected override void GenerateQueuedUpdates(double nextTime)
         {
             base.GenerateQueuedUpdates(nextTime);
