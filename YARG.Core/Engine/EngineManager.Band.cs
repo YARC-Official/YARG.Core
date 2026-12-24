@@ -14,102 +14,43 @@ namespace YARG.Core.Engine
         private int _currentStarIndex;
 
         public int[] StarScoreThresholds = new int[NUMBER_OF_STAR_SCORE_THRESHOLDS];
-        public int   BandMultiplier => MultiplierFor(_starpowerCount);
+        public int   BandMultiplier => GetBandMultiplier(_starpowerCount);
 
-        private static int MultiplierFor(int active) => Math.Max(active * 2, 1);
+        private readonly BandBonusTimeline _bandBonusTimeline = new();
 
-        // Players advance independently, sometimes by a whole frame or more. Keep only
-        // events that another engine can still reach, in the common input time domain.
-        private double _prunedThrough = double.MinValue;
-        private readonly List<(double Time, int Delta)> _powerChanges = new();
-        private readonly List<(double Time, EngineContainer Slot, int Points, int Active)> _pendingBonuses = new();
+        internal static int GetBandMultiplier(int starPowerCount) => Math.Max(starPowerCount * 2, 1);
 
-        public abstract partial class EngineContainer
-        {
-            internal void AddBandBonus(int points) => EngineManager.AddBandBonus(this, points);
-        }
-
-        private void ClearBandTiming()
-        {
-            _prunedThrough = double.MinValue;
-            _powerChanges.Clear();
-            _pendingBonuses.Clear();
-        }
-
-        private void PruneBandTiming()
-        {
-            double through = double.MaxValue;
-            foreach (var slot in _allEngines)
-                through = Math.Min(through, slot.ToInputTime(slot.BaseEngine.CurrentTime));
-
-            // During a seek, one engine can process many hits before the others advance.
-            if (through <= _prunedThrough)
-                return;
-
-            _prunedThrough = through;
-            // Keep ties until every engine has passed the timestamp. Neither list needs
-            // to be ordered, so avoid shifting the remaining entries on every removal.
-            for (int i = _powerChanges.Count - 1; i >= 0; i--)
-            {
-                if (_powerChanges[i].Time < through)
-                {
-                    _powerChanges[i] = _powerChanges[^1];
-                    _powerChanges.RemoveAt(_powerChanges.Count - 1);
-                }
-            }
-            for (int i = _pendingBonuses.Count - 1; i >= 0; i--)
-            {
-                if (_pendingBonuses[i].Time < through)
-                {
-                    _pendingBonuses[i] = _pendingBonuses[^1];
-                    _pendingBonuses.RemoveAt(_pendingBonuses.Count - 1);
-                }
-            }
-        }
-
-        private void AddBandBonus(EngineContainer slot, int points)
+        private void AddBandBonus(EngineContainer player, int points)
         {
             if (_allEngines.Count < 2)
+            {
                 return;
+            }
 
-            PruneBandTiming();
-            double time = slot.ToInputTime(slot.BaseEngine.CurrentTime);
-            int active = _starpowerCount;
-            // Other players may have already advanced past this hit.
-            foreach (var change in _powerChanges)
-                if (change.Time > time)
-                    active -= change.Delta;
-
-            var stats = slot.BaseEngine.BaseStats;
-            int personal = stats.IsStarPowerActive ? 2 : 1;
-            stats.BandBonusScore += points * (MultiplierFor(active) - personal);
-            _pendingBonuses.Add((time, slot, points, active));
+            DiscardSettledBandBonuses();
+            _bandBonusTimeline.ScoreHit(player.CurrentInputTime, player.BaseEngine, points, _starpowerCount);
         }
 
-        private void RecordPowerChange(EngineContainer source, bool enabled)
+        private void RecordStarPowerChange(EngineContainer source, int countChange)
         {
             if (_allEngines.Count < 2)
-                return;
-
-            PruneBandTiming();
-            double time = source.ToInputTime(source.BaseEngine.CurrentTime);
-            int delta = enabled ? 1 : -1;
-            _powerChanges.Add((time, delta));
-
-            // A player already scored ahead of this transition. Correct just the
-            // shared portion. A player's own input order remains authoritative.
-            for (int i = 0; i < _pendingBonuses.Count; i++)
             {
-                var hit = _pendingBonuses[i];
-                if (hit.Slot == source || hit.Time < time)
-                    continue;
-
-                int next = hit.Active + delta;
-                hit.Slot.BaseEngine.BaseStats.BandBonusScore +=
-                    hit.Points * (MultiplierFor(next) - MultiplierFor(hit.Active));
-                hit.Active = next;
-                _pendingBonuses[i] = hit;
+                return;
             }
+
+            DiscardSettledBandBonuses();
+            _bandBonusTimeline.ChangePowerCount(source.CurrentInputTime, source.BaseEngine, countChange);
+        }
+
+        private void DiscardSettledBandBonuses()
+        {
+            double slowestPlayerTime = double.MaxValue;
+            foreach (var player in _allEngines)
+            {
+                slowestPlayerTime = Math.Min(slowestPlayerTime, player.CurrentInputTime);
+            }
+
+            _bandBonusTimeline.DiscardBefore(slowestPlayerTime);
         }
 
         private int          _activeCodaCount;

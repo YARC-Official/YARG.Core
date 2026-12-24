@@ -1025,8 +1025,12 @@ namespace YARG.Core.Engine
             // TimeToTick rounds to the nearest tick. A frame just before the scheduled
             // burst can already have that tick, before a simultaneous band activation.
             uint burstTick = note.TickEnd - Math.Min(SustainBurstThreshold, note.TickLength);
-            return CurrentTick > burstTick ||
-                (CurrentTick == burstTick && CurrentTime >= SyncTrack.TickToTime(burstTick));
+            if (CurrentTick != burstTick)
+            {
+                return CurrentTick > burstTick;
+            }
+
+            return CurrentTime >= SyncTrack.TickToTime(burstTick);
         }
 
         /// <summary>

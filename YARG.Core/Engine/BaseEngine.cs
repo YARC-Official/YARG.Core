@@ -469,14 +469,17 @@ namespace YARG.Core.Engine
         }
 
 
-        internal EngineManager.EngineContainer? BandSlot { get; set; }
+        internal EngineManager.EngineContainer? BandContainer { get; set; }
 
         protected void AddBandBonus(int points)
         {
-            if (BandSlot != null)
-                BandSlot.AddBandBonus(points);
-            else
+            if (BandContainer == null)
+            {
                 BaseStats.BandBonusScore += BaseStats.BandBonusMultiplier * points;
+                return;
+            }
+
+            BandContainer.AddBandBonus(points);
         }
 
         public void UpdateBandMultiplier(int multiplier)

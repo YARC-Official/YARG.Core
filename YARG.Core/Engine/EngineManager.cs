@@ -38,17 +38,20 @@ namespace YARG.Core.Engine
             public double ToEngineTime(double inputTime) => inputTime + EngineTimeOffset;
             public double ToInputTime(double engineTime) => engineTime - EngineTimeOffset;
 
+            internal double CurrentInputTime => ToInputTime(BaseEngine.CurrentTime);
+
+            internal void AddBandBonus(int points) => EngineManager.AddBandBonus(this, points);
+
             protected void OnStarPowerStatus(bool active)
             {
-                EngineManager.RecordPowerChange(this, active);
-                int count = EngineManager._starpowerCount;
-                count += active ? 1 : -1;
-                EngineManager.UpdateStarPowerCount(count);
+                int countChange = active ? 1 : -1;
+                EngineManager.RecordStarPowerChange(this, countChange);
+                EngineManager.UpdateStarPowerCount(EngineManager._starpowerCount + countChange);
             }
 
             public virtual void UnsubscribeFromEvents()
             {
-                BaseEngine.BandSlot = null;
+                BaseEngine.BandContainer = null;
                 BaseEngine.OnCodaStart -= EngineManager.CodaStartHandler;
                 BaseEngine.OnCodaEnd -= EngineManager.CodaEndHandler;
             }
@@ -214,7 +217,7 @@ namespace YARG.Core.Engine
 
             // _previousHappiness = rockMeterPreset.StartingHappiness;
 
-            engine.BandSlot = engineContainer;
+            engine.BandContainer = engineContainer;
             _allEngines.Add(engineContainer);
             AddPlayerToUnisons(engineContainer, chart);
             engine.OnCodaStart += CodaStartHandler;
@@ -242,7 +245,7 @@ namespace YARG.Core.Engine
             _activeCodaCount = 0;
             _currentStarIndex = 0;
             _previousHappiness = 100f;
-            ClearBandTiming();
+            _bandBonusTimeline.Clear();
             _starpowerCount = 0;
             _activeCodaCount = 0;
             _happinessAdjustment = 0f;
@@ -296,7 +299,7 @@ namespace YARG.Core.Engine
         public void Unregister(EngineContainer engineContainer)
         {
             RemovePlayerFromUnisons(engineContainer);
-            ClearBandTiming();
+            _bandBonusTimeline.Clear();
             _allEngines.Remove(engineContainer);
             engineContainer.UnsubscribeFromEvents();
             RecalculateBandState();
