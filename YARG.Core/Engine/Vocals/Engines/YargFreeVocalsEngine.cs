@@ -136,10 +136,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             if (singNote is not null)
             {
                 // Bots are queued extra updates to account for in-between "inputs"
-                PitchSang = singNote.PitchAtSongTime(songTime);
-                HasSang = true;
-
-                OnSing?.Invoke(true);
+                SingPitch(singNote.PitchAtSongTime(songTime));
 
                 OnTargetNoteChanged?.Invoke(singNote);
                 OnHit?.Invoke(true);
@@ -473,12 +470,12 @@ namespace YARG.Core.Engine.Vocals.Engines
             (SingleMicHittingParts & (1u << partIndex)) != 0
                 ? _matchedNotesThisTick[partIndex] : null;
 
-        public void SetMicPitch(float pitch)
-        {
-            PitchSang = pitch;
-            HasSang = true;
-            OnSing?.Invoke(true);
-        }
+        public void SetMicPitch(float pitch) => SingPitch(pitch);
+
+        /// <summary>
+        /// Submit voice with no detectable pitch for the single mic. It can only hit non-pitched notes.
+        /// </summary>
+        public void SetMicUnpitched() => SingUnpitched();
 
     }
 }

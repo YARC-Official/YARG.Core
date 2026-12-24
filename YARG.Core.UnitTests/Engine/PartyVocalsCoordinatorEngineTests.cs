@@ -2323,4 +2323,49 @@ public sealed class PartyVocalsCoordinatorEngineTests
             "SP should be active after deploy");
     }
 
+    [Test]
+    public void UnpitchedVoice_HitsTalkiePhrase()
+    {
+        var parts = new List<VocalsPart> { CreateVocalsPart() };
+        AddTalkiePhrase(parts[0], 0, 960);
+
+        var (_, grades) = RunCoordinatorScenario(parts, 1, e => FeedUnpitchedVoice(e, 0.1, 2.0), 4.0);
+
+        Assert.That(grades, Is.EqualTo(new[] { PhraseGrade.Awesome }));
+    }
+
+    [Test]
+    public void UnpitchedVoice_MissesPitchedPhrase()
+    {
+        var parts = new List<VocalsPart> { CreateVocalsPart() };
+        AddPhrase(parts[0], 0, 960, 60);
+
+        var (_, grades) = RunCoordinatorScenario(parts, 1, e => FeedUnpitchedVoice(e, 0.1, 2.0), 4.0);
+
+        Assert.That(grades, Is.EqualTo(new[] { PhraseGrade.Miss }));
+    }
+
+    [Test]
+    public void UnpitchedVoice_CreditsOnlyTheTalkiePart()
+    {
+        var parts = new List<VocalsPart> { CreateVocalsPart(), CreateVocalsPart(true) };
+        AddPhrase(parts[0], 0, 960, 60);
+        AddTalkiePhrase(parts[1], 0, 960);
+
+        var (_, grades) = RunCoordinatorScenario(parts, 1, e => FeedUnpitchedVoice(e, 0.1, 2.0), 4.0);
+
+        Assert.That(grades, Is.EqualTo(new[] { PhraseGrade.Awesome }));
+    }
+
+    private static void FeedUnpitchedVoice(PartyVocalsCoordinatorEngine engine, double startTime, double duration)
+    {
+        int totalFrames = (int) (duration * ApproximateVocalFps);
+        for (int f = 0; f < totalFrames; f++)
+        {
+            double time = startTime + (f + 1) / ApproximateVocalFps;
+            var input = new GameInput(time, PartyVocalsInput.Pack(0, VocalsAction.UnpitchedVoice), true);
+            engine.QueueInput(ref input);
+            engine.Update(time);
+        }
+    }
 }

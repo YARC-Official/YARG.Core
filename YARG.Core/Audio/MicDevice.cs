@@ -17,7 +17,7 @@ namespace YARG.Core.Audio
         public readonly bool IsHit;
 
         /// <summary>
-        /// Pitch (in hertz) of the microphone.
+        /// Pitch (in hertz) of the microphone, or a negative value when no pitch was detected.
         /// </summary>
         public readonly float Pitch;
 
@@ -30,6 +30,11 @@ namespace YARG.Core.Audio
         /// Gets the pitch as a MIDI note.
         /// </summary>
         public float PitchAsMidiNote => 12f * MathF.Log(Pitch / 440f, 2f) + 69f;
+
+        /// <summary>
+        /// Whether a pitch was detected. False for hits, and for voice with no pitch, such as a whisper.
+        /// </summary>
+        public bool HasPitch => Pitch > 0f;
 
         public MicOutputFrame(double time, bool isHit, float pitch, float volume)
         {

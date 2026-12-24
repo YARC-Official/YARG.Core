@@ -357,5 +357,7 @@
         Hit = 1,
         /// <summary>Star Power activation, reported as a button.</summary>
         StarPower = 2,
+        /// <summary>Voice with no pitch detected since it began, such as a whisper. Only hits non-pitched notes.</summary>
+        UnpitchedVoice = 3,
     }
 }

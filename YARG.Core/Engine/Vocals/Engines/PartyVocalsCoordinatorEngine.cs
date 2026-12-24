@@ -405,6 +405,9 @@ namespace YARG.Core.Engine.Vocals.Engines
             return _subEngines[micIndex].PitchSang;
         }
 
+        public bool IsMicSingingUnpitched(int micIndex) =>
+            micIndex >= 0 && micIndex < _micCount && _subEngines[micIndex].IsSingingUnpitched;
+
         public void ResetMicSangFlags()
         {
             // Reset per-frame needle/trail signals together: both are accumulated across the
@@ -431,6 +434,9 @@ namespace YARG.Core.Engine.Vocals.Engines
             {
                 case VocalsAction.Pitch:
                     _subEngines[mic].SetMicPitch(gameInput.Axis);
+                    break;
+                case VocalsAction.UnpitchedVoice:
+                    _subEngines[mic].SetMicUnpitched();
                     break;
                 case VocalsAction.Hit when gameInput.Button:
                     HasHit = true; // coordinator-level; percussion scored here (standalone fix)
@@ -471,6 +477,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             // SetMicPitch sets the sub-engine's PitchSang, but the player reads the
             // coordinator's PitchSang for the needle — without this it stays at 0.
             PitchSang = _subEngines[0].PitchSang;
+            IsSingingUnpitched = _subEngines[0].IsSingingUnpitched;
 
             // Bots queue no Hit inputs and the coordinator's UpdateBot is a no-op, so a bot
             // would never set HasHit and never score percussion (real mics do, via
