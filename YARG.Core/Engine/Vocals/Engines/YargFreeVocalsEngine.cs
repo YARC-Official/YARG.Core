@@ -243,7 +243,6 @@ namespace YARG.Core.Engine.Vocals.Engines
 
         private bool AccumulateMicPartHits(bool wasSinging, uint savedLastSingTick, out VocalNote? representativeHitNote)
         {
-            var maxLeniency = 1.0 / EngineParameters.ApproximateVocalFps;
             bool anyMicHit = false;
             representativeHitNote = null;
 
@@ -255,7 +254,7 @@ namespace YARG.Core.Engine.Vocals.Engines
                 return false;
 
             var lastTick = Math.Max(
-                SyncTrack.TimeToTick(CurrentTime - maxLeniency),
+                SyncTrack.TimeToTick(CurrentTime - SingLeniency),
                 savedLastSingTick);
             if (CurrentTick <= lastTick)
                 return false;
@@ -405,9 +404,8 @@ namespace YARG.Core.Engine.Vocals.Engines
                     OnTargetNoteChanged?.Invoke(bestNote!);
                 }
 
-                var maxLeniency = 1.0 / EngineParameters.ApproximateVocalFps;
                 var lastTick = Math.Max(
-                    SyncTrack.TimeToTick(CurrentTime - maxLeniency),
+                    SyncTrack.TimeToTick(CurrentTime - SingLeniency),
                     lastSingTick);
                 var ticksSinceLast = CurrentTick - lastTick;
                 PhraseTicksHit += ticksSinceLast * bestHitPercent;

@@ -119,6 +119,78 @@ public class RockMeterTests : EngineTester
         }
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RemovingTheOnlyFailedPlayer_StopsTheBandDrain(bool dropsOut)
+    {
+        var manager = new EngineManager();
+        var chart = new SongChart(480);
+        var (failingEngine, failing) = AddDrummer(manager, chart, noteCount: 80);
+        var (_, bandmate) = AddDrummer(manager, chart, noteCount: 1);
+        manager.InitializeHappiness(noFail: false);
+        int revives = 0;
+        manager.OnPlayerRevived += () => revives++;
+
+        failingEngine.Update(9.0);
+        float averageWithoutDrain = (failing.Happiness + bandmate.Happiness) / 2;
+        Assert.That(manager.Happiness, Is.LessThan(averageWithoutDrain));
+
+        if (dropsOut)
+        {
+            manager.Unregister(failing);
+        }
+        else
+        {
+            failing.ResetHappiness();
+        }
+
+        float expected = dropsOut ? bandmate.Happiness : (failing.Happiness + bandmate.Happiness) / 2;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(manager.Happiness, Is.EqualTo(expected).Within(1e-6f));
+            Assert.That(revives, Is.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public void RemovingOneOfTwoFailedPlayers_KeepsTheBandDrain()
+    {
+        var manager = new EngineManager();
+        var chart = new SongChart(480);
+        var (firstEngine, first) = AddDrummer(manager, chart, noteCount: 80);
+        var (secondEngine, second) = AddDrummer(manager, chart, noteCount: 80);
+        var (_, bandmate) = AddDrummer(manager, chart, noteCount: 1);
+        manager.InitializeHappiness(noFail: false);
+
+        firstEngine.Update(9.0);
+        secondEngine.Update(9.0);
+        manager.Unregister(first);
+
+        Assert.That(manager.Happiness, Is.LessThan((second.Happiness + bandmate.Happiness) / 2));
+    }
+
+    private static (YargDrumsEngine Engine, EngineManager.EngineContainer Container) AddDrummer(
+        EngineManager manager, SongChart chart, int noteCount)
+    {
+        var drumNotes = new List<DrumNote>();
+        for (int i = 0; i < noteCount; i++)
+        {
+            double time = CHORD_TIME + i * 0.1;
+            drumNotes.Add(new DrumNote(FourLaneDrumPad.RedDrum, DrumNoteType.Neutral, DrumNoteFlags.None,
+                NoteFlags.None, time, (uint) (time * 960)));
+        }
+
+        var notes = new InstrumentDifficulty<DrumNote>(Instrument.ProDrums, Difficulty.Expert,
+            drumNotes, new(), new());
+        var syncTrack = new SyncTrack(480);
+        syncTrack.Tempos.Add(new TempoChange(120, 0, 0));
+        var parameters = new DrumsEngineParameters(new HitWindowSettings(0.1, 0.1, 1.0, false, 0, 1.0, 1.0, 0.15, 0.25),
+            4, StarMultiplierThresholds, SoloBonusStarMultiplierThresholds,
+            DrumsEngineParameters.DrumMode.ProFourLane, false, true);
+        var engine = new YargDrumsEngine(notes, syncTrack, parameters, false, false);
+        return (engine, manager.Register(engine, notes, chart, RockMeterPreset.Normal));
+    }
+
     private static FourLaneDrumPad[] GetDrumPads(int chordSize)
     {
         return chordSize switch

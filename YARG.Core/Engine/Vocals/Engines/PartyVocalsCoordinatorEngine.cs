@@ -735,7 +735,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             // All-talkie matches contribute directly to every matched part. Pitched
             // matches contribute directly when unambiguous; other matches go to buckets.
             uint earliestCreditTick = _sharedDirectCredit is null ? 0u :
-                SyncTrack.TimeToTick(CurrentTime - 1.0 / EngineParameters.ApproximateVocalFps);
+                SyncTrack.TimeToTick(CurrentTime - SingLeniency);
             for (int j = 0; j < partCount; j++)
             {
                 double maxDelta = 0;

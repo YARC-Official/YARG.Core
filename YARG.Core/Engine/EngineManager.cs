@@ -302,6 +302,7 @@ namespace YARG.Core.Engine
             _bandBonusTimeline.Clear();
             _allEngines.Remove(engineContainer);
             engineContainer.UnsubscribeFromEvents();
+            ReviveIfNobodyFailed();
             RecalculateBandState();
 
             if (engineContainer.BaseEngine.CodaHasStarted)
