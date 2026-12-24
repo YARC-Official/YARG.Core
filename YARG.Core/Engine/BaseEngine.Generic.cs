@@ -445,7 +445,7 @@ namespace YARG.Core.Engine
 
         protected override void UpdateTimeVariables(double time)
         {
-            YargLogger.LogTrace($"REQUIRED LANE NOTE: {RequiredLaneNote}");
+            YargLogger.LogFormatTrace("REQUIRED LANE NOTE: {0}", RequiredLaneNote);
 
             if (time < CurrentTime)
             {
