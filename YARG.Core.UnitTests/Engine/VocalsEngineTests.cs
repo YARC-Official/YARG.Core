@@ -151,6 +151,25 @@ public sealed class VocalsEngineTests
             Is.EqualTo(new[] { (0d, 12d), (15d, 40d) }));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void CountdownsBuiltMidSongStartAtTheFirstUnfinishedCountdown(bool allParts)
+    {
+        var phrases = new[] { Phrase(0, 10), Phrase(10, 15, Lyric(12, 1)), Phrase(15, 35), Phrase(35, 50, Lyric(40, 1)) };
+        var engine = CreateCountdownEngine(phrases);
+        engine.Update(20);
+
+        if (allParts)
+            engine.BuildCountdownsFromAllParts(new() { Part(phrases) });
+        else
+            engine.BuildCountdownsFromSelectedPart();
+
+        Assert.That(engine.Countdowns.Select(c => (c.Time, c.TimeEnd)),
+            Is.EqualTo(new[] { (0d, 12d), (15d, 40d) }));
+        Assert.That(engine.CurrentWaitCountdownIndex, Is.EqualTo(1));
+        Assert.That(engine.IsWaitCountdownActive, Is.False);
+    }
+
     [Test]
     public void CountdownsMergeOverlappingPartsInNoteOrder()
     {
