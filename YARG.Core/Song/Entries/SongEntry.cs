@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using YARG.Core.Extensions;
 using YARG.Core.IO;
@@ -230,11 +231,15 @@ namespace YARG.Core.Song
 
         public override string ToString() { return Artist + " | " + Name; }
 
+        // Null means that the song uses the file's value
+        [field: NonSerialized]
+        public Dictionary<Instrument, sbyte>? FretworkIntensities { get; set; }
+
         public PartValues this[Instrument instrument]
         {
             get
             {
-                return instrument switch
+                var values = instrument switch
                 {
                     Instrument.FiveFretGuitar => _parts.FiveFretGuitar,
                     Instrument.FiveFretBass => _parts.FiveFretBass,
@@ -270,6 +275,12 @@ namespace YARG.Core.Song
 
                     _ => throw new NotImplementedException($"Unhandled instrument {instrument}!")
                 };
+
+                if (FretworkIntensities != null && FretworkIntensities.TryGetValue(instrument, out var intensity))
+                {
+                    values.Intensity = intensity;
+                }
+                return values;
             }
         }
 
