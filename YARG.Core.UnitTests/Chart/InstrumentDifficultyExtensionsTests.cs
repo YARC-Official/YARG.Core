@@ -1,5 +1,6 @@
 ﻿using NUnit.Framework;
 using YARG.Core.Chart;
+using YARG.Core.Game;
 using YARG.Core.UnitTests.Utility;
 
 namespace YARG.Core.UnitTests.Chart;
@@ -152,5 +153,32 @@ public class InstrumentDifficultyExtensionsTests
             (int) FiveFretGuitarFret.Yellow,
             (int) FiveFretGuitarFret.Orange,
         }));
+    }
+
+    [Test]
+    public void NoRangeShifts_StillAppliesWithAllStrums()
+    {
+        var chart = SongChartBuilder.New()
+            .AddNote(FiveFretGuitarFret.Green)
+            .AddNote(FiveFretGuitarFret.Yellow)
+            .Build();
+        var difficulty = chart.FiveFretGuitar.FirstDifficulty();
+        difficulty.RangeShiftEvents.Add(new RangeShift(0, 0, 0, 0, range: 1, size: 3));
+        difficulty.RangeShiftEvents.Add(new RangeShift(1, 0, 1, 0, range: 3, size: 3));
+        var profile = new YargProfile
+        {
+            GameMode = GameMode.FiveFretGuitar,
+            CurrentInstrument = Instrument.FiveFretGuitar,
+        };
+        profile.AddSingleModifier(Modifier.AllStrums);
+        profile.AddSingleModifier(Modifier.RangeCompress);
+
+        profile.ApplyModifiers(difficulty, chart.SyncTrack);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(difficulty.Notes.Select(note => note.Type), Is.All.EqualTo(GuitarNoteType.Strum));
+            Assert.That(difficulty.Notes.Select(note => note.Fret), Is.All.EqualTo((int) FiveFretGuitarFret.Green));
+        }
     }
 }

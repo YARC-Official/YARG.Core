@@ -509,7 +509,8 @@ namespace YARG.Core.Game
                     {
                         guitarTrack.ConvertFromTypeToType(GuitarNoteType.Tap, GuitarNoteType.Hopo);
                     }
-                    else if (IsModifierActive(Modifier.RangeCompress))
+
+                    if (IsModifierActive(Modifier.RangeCompress))
                     {
                         guitarTrack.CompressGuitarRange();
                     }

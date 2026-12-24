@@ -95,6 +95,7 @@ namespace YARG.Core.Audio
                     previewLength = previewEndTime - previewStartTime;
                 }
 
+                previewLength /= speed;
                 if (fadeDuration > previewLength / 4)
                 {
                     fadeDuration = previewLength / 4;
@@ -152,6 +153,7 @@ namespace YARG.Core.Audio
 
                 double previewLength = startTime + length > mixer.Length ? mixer.Length - startTime : length;
 
+                previewLength /= speed;
                 if (fadeDuration > previewLength / 4)
                 {
                     fadeDuration = previewLength / 4;
