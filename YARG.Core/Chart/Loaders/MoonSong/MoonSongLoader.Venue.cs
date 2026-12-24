@@ -128,6 +128,10 @@ namespace YARG.Core.Chart
                 FinalizePostProcessingEvent(postProcessingEvents, postProcessingCurrentType.Value,
                     ref postProcessingCurrentEvent);
             }
+            if (cameraCutCurrentEvent != null)
+            {
+                FinalizeCameraCutEvent(cameraCutEvents, cameraCutCurrentEvent, currentCutConstraints, currentCutSubjects);
+            }
 
             lightingEvents.TrimExcess();
             postProcessingEvents.TrimExcess();
@@ -173,27 +177,7 @@ namespace YARG.Core.Chart
             else if (currentEvent.tick != moonEvent.tick)
             {
                 // Moving on to the next event, so save previous
-                double time = _moonSong.TickToTime(currentEvent.tick);
-                double length = GetLengthInTime(currentEvent);
-                var subject = CameraCutEvent.CameraCutSubject.Random;
-
-                if (currentCutSubjects.Count == 1)
-                {
-                    subject = currentCutSubjects[0];
-                }
-
-                var cameraCut = new CameraCutEvent(CameraCutEvent.CameraCutPriority.Normal, constraints, subject, time, length, currentEvent.tick, currentEvent.length);
-
-                if (currentCutSubjects.Count > 1)
-                {
-                    // It's only a choice if there is more than one
-                    cameraCut.RandomChoices.AddRange(currentCutSubjects);
-
-                    // Also, remove random because it makes no sense in this context
-                    cameraCut.RandomChoices.RemoveAll(x => x == CameraCutEvent.CameraCutSubject.Random);
-                }
-
-                events.Add(cameraCut);
+                FinalizeCameraCutEvent(events, currentEvent, constraints, currentCutSubjects);
 
                 currentEvent = moonEvent;
                 constraints = CameraCutEvent.CameraCutConstraint.None;
@@ -215,6 +199,32 @@ namespace YARG.Core.Chart
                     currentCutSubjects.Add(subject);
                 }
             }
+        }
+
+        private void FinalizeCameraCutEvent(List<CameraCutEvent> events, MoonVenue currentEvent,
+            CameraCutEvent.CameraCutConstraint constraints, List<CameraCutEvent.CameraCutSubject> currentCutSubjects)
+        {
+            double time = _moonSong.TickToTime(currentEvent.tick);
+            double length = GetLengthInTime(currentEvent);
+            var subject = CameraCutEvent.CameraCutSubject.Random;
+
+            if (currentCutSubjects.Count == 1)
+            {
+                subject = currentCutSubjects[0];
+            }
+
+            var cameraCut = new CameraCutEvent(CameraCutEvent.CameraCutPriority.Normal, constraints, subject, time, length, currentEvent.tick, currentEvent.length);
+
+            if (currentCutSubjects.Count > 1)
+            {
+                // It's only a choice if there is more than one
+                cameraCut.RandomChoices.AddRange(currentCutSubjects);
+
+                // Also, remove random because it makes no sense in this context
+                cameraCut.RandomChoices.RemoveAll(x => x == CameraCutEvent.CameraCutSubject.Random);
+            }
+
+            events.Add(cameraCut);
         }
 
         private void HandlePerformerEvent(
