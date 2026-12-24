@@ -42,7 +42,7 @@ namespace YARG.Core.Engine.Guitar.Engines
 
             if (NoteIndex < Notes.Count)
             {
-                IsStarPowerInputActive = CanStarPowerActivate && !IsStarPowerInputActive;
+                IsStarPowerInputActive = true;
 
                 var note = Notes[NoteIndex];
 
@@ -260,6 +260,13 @@ namespace YARG.Core.Engine.Guitar.Engines
             {
                 bool isFirstNoteInWindow = i == NoteIndex;
                 var note = Notes[i];
+
+                // A previous strum can leave HasTapped set. Wait for the scheduled bot
+                // update so an early tap can't cut a sustain on an arbitrary frame.
+                if (IsBot && CurrentTime < note.Time)
+                {
+                    break;
+                }
 
                 if (note.WasFullyHitOrMissed())
                 {

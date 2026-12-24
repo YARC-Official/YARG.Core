@@ -406,7 +406,14 @@ namespace YARG.Core.Engine
 
                 UpdateStarPower();
 
+                // A phrase can make Star Power available during hit processing. Score the
+                // earning note first, then honor a held input at the same timestamp.
+                bool wasReady = CanStarPowerActivate;
                 UpdateHitLogic(time);
+                if (!wasReady)
+                {
+                    ActivateNewlyReadyStarPower();
+                }
             } while (ReRunHitLogic);
         }
 
@@ -461,6 +468,16 @@ namespace YARG.Core.Engine
             RebaseSustains(CurrentTick);
         }
 
+
+        internal EngineManager.EngineContainer? BandSlot { get; set; }
+
+        protected void AddBandBonus(int points)
+        {
+            if (BandSlot != null)
+                BandSlot.AddBandBonus(points);
+            else
+                BaseStats.BandBonusScore += BaseStats.BandBonusMultiplier * points;
+        }
 
         public void UpdateBandMultiplier(int multiplier)
         {
@@ -666,10 +683,25 @@ namespace YARG.Core.Engine
             OnComboReset?.Invoke();
         }
 
+        private void ActivateNewlyReadyStarPower()
+        {
+            if (IsStarPowerInputActive && CanStarPowerActivate && !BaseStats.IsStarPowerActive)
+            {
+                ActivateStarPower();
+            }
+        }
+
         public void AwardUnisonBonus()
         {
+            // Participants have already advanced to the unison decision time. Waiting for
+            // their next update would make activation depend on the rendering frame rate.
+            bool wasReady = CanStarPowerActivate;
             GainStarPower(TicksPerQuarterSpBar);
             OnUnisonBonusAwarded?.Invoke();
+            if (!wasReady)
+            {
+                ActivateNewlyReadyStarPower();
+            }
         }
 
         public void AwardCodaBonus(bool success)

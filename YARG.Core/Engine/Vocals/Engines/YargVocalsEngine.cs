@@ -22,7 +22,7 @@ namespace YARG.Core.Engine.Vocals.Engines
                 return;
             }
 
-            IsStarPowerInputActive = CanStarPowerActivate && !IsStarPowerInputActive;
+            IsStarPowerInputActive = true;
 
             var phrase = Notes[NoteIndex];
 
