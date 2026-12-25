@@ -196,6 +196,8 @@ namespace YARG.Core.Engine
             return SyncTrack.TimeToTick(time);
         }
 
+        internal double EarliestHitOffset => BaseParameters.HitWindow.GetFrontEnd(BaseParameters.HitWindow.MaxWindow);
+
         internal double LatestHitOffset => BaseParameters.HitWindow.GetBackEnd(BaseParameters.HitWindow.MaxWindow);
 
         public void Update(double time)
@@ -210,7 +212,7 @@ namespace YARG.Core.Engine
             // Update to the given time
             if (InputQueue.Count > 0)
             {
-                YargLogger.LogWarning("Input queue was not fully cleared!");
+                YargLogger.LogTrace("Input queue was not fully cleared!");
             }
 
             YargLogger.LogFormatTrace("Running frame update at {0}", time);
@@ -225,7 +227,7 @@ namespace YARG.Core.Engine
                 // Stop here if the inputs are in the future
                 if (input.Time > time)
                 {
-                    YargLogger.LogFormatWarning(
+                    YargLogger.LogFormatTrace(
                         "Queued input is in the future! Time being updated to: {0}, input time: {1}", time, input.Time);
                     break;
                 }
@@ -257,7 +259,7 @@ namespace YARG.Core.Engine
                 {
                     if (InputQueue.Count > 0)
                     {
-                        YargLogger.LogWarning(
+                        YargLogger.LogTrace(
                             "Input queue was not fully cleared! Remaining inputs are possibly in the future");
                     }
 

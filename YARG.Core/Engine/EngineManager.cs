@@ -262,6 +262,7 @@ namespace YARG.Core.Engine
                 engineContainer.ResetHappiness();
             }
 
+            _nextUnisonMark = long.MinValue;
             foreach (var unisonEvent in _unisonEvents)
             {
                 unisonEvent.Reset();

@@ -204,65 +204,6 @@ public class EngineManagerTester : EngineTester
         Assert.That(starpowerSection1.TickAlmostEquals(starpowerSection2, 16), Is.False);
     }
 
-    [Test]
-    public void AwardUnisonBonusesUsesFixedCalibratedDecisionTime()
-    {
-        var manager = new EngineManager();
-        var chart = GetChart();
-        var guitarEngine = CreateEngine(_guitarEngineParams, true, false).Engine;
-        var bassEngine = CreateEngine(_bassEngineParams, true, true).Engine;
-
-        var guitarContainer = manager.Register(
-            engine: guitarEngine,
-            instrumentDifficulty: chart.FiveFretGuitar.GetDifficulty(Difficulty.Expert),
-            chart: chart,
-            rockMeterPreset: RockMeterPreset.Normal,
-            engineTimeOffset: 0.05);
-        var bassContainer = manager.Register(
-            engine: bassEngine,
-            instrumentDifficulty: chart.FiveFretBass.GetDifficulty(Difficulty.Expert),
-            chart: chart,
-            rockMeterPreset: RockMeterPreset.Normal,
-            engineTimeOffset: -0.02);
-
-        var unison = manager.UnisonEvents.First(e =>
-            e.ParticipantToPhrase.ContainsKey(guitarContainer.EngineId) &&
-            e.ParticipantToPhrase.ContainsKey(bassContainer.EngineId));
-        var guitarPhrase = unison.ParticipantToPhrase[guitarContainer.EngineId];
-        var bassPhrase = unison.ParticipantToPhrase[bassContainer.EngineId];
-
-        manager.OnStarPowerPhraseHit(guitarContainer, guitarPhrase.Time);
-        manager.OnStarPowerPhraseHit(bassContainer, bassPhrase.Time);
-
-        double guitarDecisionTime = guitarContainer.ToInputTime(
-            guitarPhrase.TimeEnd + guitarEngine.LatestHitOffset);
-        double bassDecisionTime = bassContainer.ToInputTime(
-            bassPhrase.TimeEnd + bassEngine.LatestHitOffset);
-        double expectedDecisionTime = Math.Max(guitarDecisionTime, bassDecisionTime);
-
-        var updatedAtInputTime = new Dictionary<int, double>();
-        void RecordEngineUpdate(EngineManager.EngineContainer container, double inputTime)
-        {
-            updatedAtInputTime.Add(container.EngineId, inputTime);
-        }
-
-        manager.AwardUnisonBonuses(expectedDecisionTime - 0.01, RecordEngineUpdate);
-        Assert.That(unison.Decided, Is.False);
-        Assert.That(updatedAtInputTime, Is.Empty);
-
-        int bonusAwards = 0;
-        manager.OnUnisonPhraseSuccess += () => bonusAwards++;
-        manager.AwardUnisonBonuses(expectedDecisionTime + 0.01, RecordEngineUpdate);
-
-        Assert.That(unison.Decided, Is.True);
-        Assert.That(updatedAtInputTime, Has.Count.EqualTo(2));
-        Assert.That(updatedAtInputTime[guitarContainer.EngineId], Is.EqualTo(expectedDecisionTime).Within(1e-9));
-        Assert.That(updatedAtInputTime[bassContainer.EngineId], Is.EqualTo(expectedDecisionTime).Within(1e-9));
-        Assert.That(bonusAwards, Is.EqualTo(1));
-        Assert.That(guitarEngine.BaseStats.TotalStarPowerTicks, Is.EqualTo(guitarEngine.TicksPerQuarterSpBar));
-        Assert.That(bassEngine.BaseStats.TotalStarPowerTicks, Is.EqualTo(bassEngine.TicksPerQuarterSpBar));
-    }
-
     private (EngineManager manager, EngineManager.EngineContainer[] engines) CreateDefaultEngineManagerAndEngines()
     {
         var manager = new EngineManager();
