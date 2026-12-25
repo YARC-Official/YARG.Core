@@ -79,7 +79,10 @@ namespace YARG.Core.Engine
             }
         }
 
+        private const int UNISON_MARKS_PER_SECOND = 100;
+
         private readonly List<UnisonEvent> _unisonEvents = new();
+        private          long              _nextUnisonMark = long.MinValue;
 
         public IReadOnlyList<UnisonEvent> UnisonEvents => _unisonEvents.AsReadOnly();
 
@@ -346,85 +349,113 @@ namespace YARG.Core.Engine
             }
         }
 
-        private readonly struct DueUnison
-        {
-            public UnisonEvent Unison      { get; }
-            public double     DecisionTime { get; }
-
-            public DueUnison(UnisonEvent unison, double decisionTime)
-            {
-                Unison = unison;
-                DecisionTime = decisionTime;
-            }
-        }
-
         public void AwardUnisonBonuses(double inputTime, Action<EngineContainer, double> updateParticipant)
         {
-            while (TryGetNextDueUnison(inputTime, out var dueUnison))
+            while (TryGetNextUnisonMark(out long mark) && GetUnisonMarkTime(mark) <= inputTime)
             {
-                DecideUnison(dueUnison, updateParticipant);
-            }
-        }
-
-        private void DecideUnison(DueUnison dueUnison, Action<EngineContainer, double> updateParticipant)
-        {
-            UnisonEvent unison = dueUnison.Unison;
-            AdvanceParticipantsTo(unison, dueUnison.DecisionTime, updateParticipant);
-            unison.MarkDecided();
-
-            bool everyoneSucceeded = unison.EveryoneSucceeded;
-            if (!everyoneSucceeded)
-            {
-                return;
+                CheckUnisonsAt(mark, updateParticipant);
+                _nextUnisonMark = mark + 1;
             }
 
-            YargLogger.LogFormatDebug("Unison phrase ending at time {0} successfully completed by all participants",
-                unison.TimeEnd);
-            AwardStarPowerBonus(unison);
+            _nextUnisonMark = Math.Max(_nextUnisonMark, GetFirstUnisonMarkAfter(inputTime));
         }
 
-        private void AdvanceParticipantsTo(UnisonEvent unison, double inputTime,
-            Action<EngineContainer, double> updateParticipant)
+        private bool TryGetNextUnisonMark(out long mark)
         {
-            foreach (var engineContainer in _allEngines)
-            {
-                bool isParticipant = unison.ParticipantToPhrase.ContainsKey(engineContainer.EngineId);
-                if (isParticipant)
-                {
-                    updateParticipant(engineContainer, inputTime);
-                }
-            }
-        }
-
-        private bool TryGetNextDueUnison(double inputTime, out DueUnison dueUnison)
-        {
-            DueUnison? earliest = null;
+            mark = long.MaxValue;
             foreach (var unison in _unisonEvents)
             {
-                if (unison.Decided)
+                if (!unison.Decided)
                 {
-                    continue;
-                }
-
-                double decisionTime = GetUnisonDecisionTime(unison);
-                bool isDue = decisionTime <= inputTime;
-                if (!isDue)
-                {
-                    continue;
-                }
-
-                bool isEarlierThanCurrent = earliest == null || decisionTime < earliest.Value.DecisionTime;
-                if (isEarlierThanCurrent)
-                {
-                    earliest = new DueUnison(unison, decisionTime);
+                    mark = Math.Min(mark, Math.Max(_nextUnisonMark, GetFirstUnisonMark(unison)));
                 }
             }
 
-            dueUnison = earliest.GetValueOrDefault();
-            return earliest.HasValue;
+            return mark != long.MaxValue;
         }
 
-        private double GetUnisonDecisionTime(UnisonEvent unison)
+        private void CheckUnisonsAt(long mark, Action<EngineContainer, double> updateParticipant)
+        {
+            double markTime = GetUnisonMarkTime(mark);
+            foreach (var engineContainer in _allEngines)
+            {
+                if (IsInOpenUnison(engineContainer, mark))
+                {
+                    updateParticipant(engineContainer, markTime);
+                }
+            }
+
+            foreach (var unison in _unisonEvents)
+            {
+                if (IsUnisonOpen(unison, mark))
+                {
+                    DecideUnison(unison, markTime);
+                }
+            }
+        }
+
+        private void DecideUnison(UnisonEvent unison, double markTime)
+        {
+            if (unison.EveryoneSucceeded)
+            {
+                unison.MarkDecided();
+                YargLogger.LogFormatDebug("Unison phrase ending at time {0} successfully completed by all participants",
+                    unison.TimeEnd);
+                AwardStarPowerBonus(unison);
+            }
+            else if (markTime >= GetLatestHitInputTime(unison))
+            {
+                unison.MarkDecided();
+            }
+        }
+
+        private bool IsInOpenUnison(EngineContainer engineContainer, long mark)
+        {
+            foreach (var unison in _unisonEvents)
+            {
+                if (IsUnisonOpen(unison, mark) && unison.ParticipantToPhrase.ContainsKey(engineContainer.EngineId))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsUnisonOpen(UnisonEvent unison, long mark)
+        {
+            return !unison.Decided && GetFirstUnisonMark(unison) <= mark;
+        }
+
+        private static double GetUnisonMarkTime(long mark) => mark / (double) UNISON_MARKS_PER_SECOND;
+
+        private static long GetFirstUnisonMarkAfter(double inputTime)
+        {
+            long mark = (long) Math.Floor(inputTime * UNISON_MARKS_PER_SECOND);
+            return GetUnisonMarkTime(mark) > inputTime ? mark : mark + 1;
+        }
+
+        private long GetFirstUnisonMark(UnisonEvent unison)
+        {
+            return (long) Math.Ceiling(GetEarliestHitInputTime(unison) * UNISON_MARKS_PER_SECOND);
+        }
+
+        private double GetEarliestHitInputTime(UnisonEvent unison)
+        {
+            double earliestInputTime = double.MaxValue;
+            foreach (var engineContainer in _allEngines)
+            {
+                if (unison.ParticipantToPhrase.TryGetValue(engineContainer.EngineId, out var phrase))
+                {
+                    double earliestHitEngineTime = phrase.Time + engineContainer.BaseEngine.EarliestHitOffset;
+                    earliestInputTime = Math.Min(earliestInputTime, engineContainer.ToInputTime(earliestHitEngineTime));
+                }
+            }
+
+            return earliestInputTime;
+        }
+
+        private double GetLatestHitInputTime(UnisonEvent unison)
         {
             double latestInputTime = double.MinValue;
             foreach (var engineContainer in _allEngines)

@@ -14,9 +14,11 @@ public sealed class BandReplayTimingTests
 {
     private const int DurationSeconds = 12;
 
-    [TestCase(1.4)] // Held when the unison award fills the half bar during a sustain.
-    [TestCase(1.7)] // Pressed after the award.
-    public void AnalyzerReproducesLiveUnisonAcrossFrameRates(double activationInput)
+    [Test]
+    public void AnalyzerReproducesLiveUnisonAcrossFrameRates(
+        [Values(1.1, 1.4, 1.7)] double activationInput,
+        [Values(30, 60, 144)] int liveFps,
+        [Values(60, 97, 120)] int analyzerFps)
     {
         var chart = CreateChart();
         var manager = new EngineManager();
@@ -27,7 +29,7 @@ public sealed class BandReplayTimingTests
         int awards = 0;
         manager.OnUnisonPhraseSuccess += () => awards++;
         var nextInput = new int[frames.Length];
-        foreach (double time in UpdateTimes(60))
+        foreach (double time in UpdateTimes(liveFps))
         {
             for (int i = 0; i < frames.Length; i++)
             {
@@ -53,7 +55,7 @@ public sealed class BandReplayTimingTests
             default, "", "", "", default, default, 1, DurationSeconds, 0, default, [], false, []);
         var data = new ReplayData(new(), new(), new(), true, frames, []);
         // Use fixed schedules so the original next-frame activation bug fails deterministically.
-        var results = ReplayAnalyzer.AnalyzeReplay(chart, info, data, UpdateTimes(120));
+        var results = ReplayAnalyzer.AnalyzeReplay(chart, info, data, UpdateTimes(analyzerFps));
 
         Assert.That(results, Has.Length.EqualTo(frames.Length));
         for (int i = 0; i < frames.Length; i++)
