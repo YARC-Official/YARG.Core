@@ -117,6 +117,8 @@ namespace YARG.Core.Chart
             Dictionary<uint, uint>? phraseStarts = null)
         {
             var phrases = new List<VocalsPhrase>();
+            // Harmony parts get phraseStarts, except the static lyric phrases of HARM2 and HARM3
+            bool isHarmony = phraseStarts != null || harmonyPart > 0;
 
             // Depending on the values of staticLyricPhrases and harmonyPart, we're either looking at regular phrases or
             // harmony lyric phrases. These two track which one we care about, and which one we don't
@@ -185,10 +187,14 @@ namespace YARG.Core.Chart
                 var lyrics = new List<LyricEvent>();
                 VocalNote? previousNote = null;
                 uint endOfPhrase = moonPhrase.tick + moonPhrase.length;
+                // In solo vocals, a note on the phrase's end tick belongs to it, unless another phrase starts on that
+                // tick. Harmony phrases end before their end tick, as the next phrase starts there
+                bool endTickInPhrase = !isHarmony
+                    && !PhraseStartsAt(moonChart.specialPhrases, moonPhraseIndex, lyricPhraseType, endOfPhrase);
                 while (moonNoteIndex < moonChart.notes.Count)
                 {
                     var moonNote = moonChart.notes[moonNoteIndex];
-                    if (moonNote.tick >= endOfPhrase)
+                    if (moonNote.tick > endOfPhrase || (moonNote.tick == endOfPhrase && !endTickInPhrase))
                         break;
                     moonNoteIndex++;
 
@@ -283,6 +289,18 @@ namespace YARG.Core.Chart
             phrases.ForEach(phrase => FixLyricLengths(phrase, staticLyricPhrases));
 
             return phrases;
+        }
+
+        private static bool PhraseStartsAt(List<MoonPhrase> phrases, int startIndex, MoonPhrase.Type type, uint tick)
+        {
+            for (int i = startIndex; i < phrases.Count && phrases[i].tick <= tick; i++)
+            {
+                if (phrases[i].type == type && phrases[i].tick == tick)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>
