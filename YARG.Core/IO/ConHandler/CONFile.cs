@@ -24,6 +24,7 @@ namespace YARG.Core.IO
 
         public static bool FindListing(this List<CONFileListing> listings, string name, out CONFileListing listing)
         {
+            listing = null!;
             foreach (var file in listings)
             {
                 if (file.Name == name)
@@ -31,9 +32,14 @@ namespace YARG.Core.IO
                     listing = file;
                     return true;
                 }
+
+                // Some CONs use different casing in the dta than in the file table
+                if (listing == null && file.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    listing = file;
+                }
             }
-            listing = null!;
-            return false;
+            return listing != null;
         }
 
         public static unsafe List<CONFileListing>? TryParseListings(string filename, FileStream filestream)
