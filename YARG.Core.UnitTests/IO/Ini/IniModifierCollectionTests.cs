@@ -79,6 +79,199 @@ public class IniModifierCollectionTests
         }
     }
 
+    [TestCase(ModifierType.Int64)]
+    [TestCase(ModifierType.Int32)]
+    [TestCase(ModifierType.Int16)]
+    [TestCase(ModifierType.UInt64)]
+    [TestCase(ModifierType.UInt32)]
+    [TestCase(ModifierType.UInt16)]
+    public void Add_ReadsMinusOneInANumberKeyAsNotSet(ModifierType type)
+    {
+        var collection = new IniModifierCollection();
+
+        AddModifier(collection, "number", "5", type);
+        AddModifier(collection, "number", "-1", type);
+
+        Assert.That(collection.Contains("number"), Is.False);
+    }
+
+    [TestCase(ModifierType.Int32)]
+    [TestCase(ModifierType.UInt32)]
+    public void AddSng_ReadsMinusOneInANumberKeyAsNotSet(ModifierType type)
+    {
+        var collection = new IniModifierCollection();
+
+        AddSngModifier(collection, "number", "-1", type);
+
+        Assert.That(collection.Contains("number"), Is.False);
+    }
+
+    // Negative values are valid in these keys, so -1 is the number
+    [TestCase("delay", ModifierType.Delay)]
+    [TestCase("video_start_time", ModifierType.Int64)]
+    [TestCase("tuning_offset_cents", ModifierType.Int16)]
+    public void Add_ReadsMinusOneInAKeyThatCanBeNegativeAsTheNumber(string key, ModifierType type)
+    {
+        var collection = new IniModifierCollection();
+        var outline = SongIniHandler.SONG_INI_OUTLINES[key];
+
+        AddModifier(collection, in outline, "5");
+        AddModifier(collection, in outline, "-1");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(outline.Type, Is.EqualTo(type));
+            Assert.That(outline.AllowsNegative, Is.True);
+            Assert.That(ExtractAsLong(collection, outline), Is.EqualTo(-1L));
+        }
+    }
+
+    [TestCase("album_track")]
+    [TestCase("track")]
+    [TestCase("playlist_track")]
+    [TestCase("song_length")]
+    [TestCase("hopo_frequency")]
+    [TestCase("multiplier_note")]
+    [TestCase("star_power_note")]
+    [TestCase("vocal_scroll_speed")]
+    public void Add_ReadsMinusOneInAKeyThatCannotBeNegativeAsNotSet(string key)
+    {
+        var collection = new IniModifierCollection();
+        var outline = SongIniHandler.SONG_INI_OUTLINES[key];
+
+        AddModifier(collection, in outline, "5");
+        AddModifier(collection, in outline, "-1");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(outline.AllowsNegative, Is.False);
+            Assert.That(collection.Contains(outline.Output), Is.False);
+        }
+    }
+
+    [TestCase("delay", true)]
+    [TestCase("video_start_time", true)]
+    [TestCase("album_track", false)]
+    [TestCase("playlist_track", false)]
+    public void AddSng_ReadsMinusOneAsTheNumberOnlyInAKeyThatCanBeNegative(string key, bool isSet)
+    {
+        var collection = new IniModifierCollection();
+        var outline = SongIniHandler.SONG_INI_OUTLINES[key];
+
+        AddSngModifier(collection, outline.Output, "-1", outline.Type, allowsNegative: outline.AllowsNegative);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(collection.Contains(outline.Output), Is.EqualTo(isSet));
+            if (isSet)
+            {
+                Assert.That(ExtractAsLong(collection, outline), Is.EqualTo(-1L));
+            }
+        }
+    }
+
+    [TestCase("100.5")]
+    [TestCase("0.24")]
+    [TestCase(".5")]
+    [TestCase("-12.7")]
+    public void Add_ReadsDelayWithADecimalPointAsNotSet(string rawValue)
+    {
+        var collection = new IniModifierCollection();
+        AddModifier(collection, "delay", "300", ModifierType.Delay);
+
+        AddModifier(collection, "delay", rawValue, ModifierType.Delay);
+
+        Assert.That(collection.Contains("delay"), Is.False);
+    }
+
+    [TestCase("100", 100L)]
+    [TestCase("-12", -12L)]
+    public void Add_ReadsDelayWithoutADecimalPointInMilliseconds(string rawValue, long expected)
+    {
+        var collection = new IniModifierCollection();
+
+        AddModifier(collection, "delay", rawValue, ModifierType.Delay);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(collection.Extract("delay", out long delay), Is.True);
+            Assert.That(delay, Is.EqualTo(expected));
+        }
+    }
+
+    [Test]
+    public void Add_OnlyLooksForTheDecimalPointOnTheDelayLine()
+    {
+        var collection = new IniModifierCollection();
+
+        AddModifier(collection, "delay", "100\nsong_length = 1.5", ModifierType.Delay);
+
+        Assert.That(collection.Extract("delay", out long delay), Is.True);
+        Assert.That(delay, Is.EqualTo(100));
+    }
+
+    [TestCase("100.5", false, 0L)]
+    [TestCase(".5", false, 0L)]
+    [TestCase("-12.7", false, 0L)]
+    [TestCase("100", true, 100L)]
+    [TestCase("-12", true, -12L)]
+    public void AddSng_ReadsDelayWithADecimalPointAsNotSet(string rawValue, bool isSet, long expected)
+    {
+        var collection = new IniModifierCollection();
+
+        AddSngModifier(collection, "delay", rawValue, ModifierType.Delay);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(collection.Extract("delay", out long delay), Is.EqualTo(isSet));
+            Assert.That(delay, Is.EqualTo(expected));
+        }
+    }
+
+    [Test]
+    public void AddSng_OnlyLooksForTheDecimalPointWithinTheValueLength()
+    {
+        var collection = new IniModifierCollection();
+
+        AddSngModifier(collection, "delay", "100.5", ModifierType.Delay, 3);
+
+        Assert.That(collection.Extract("delay", out long delay), Is.True);
+        Assert.That(delay, Is.EqualTo(100));
+    }
+
+    [Test]
+    public void Add_KeepsMinusOneInChartSongSection()
+    {
+        var collection = new IniModifierCollection();
+
+        AddModifier(collection, "diff_band", "-1", ModifierType.Int32, true);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(collection.Extract("diff_band", out int band), Is.True);
+            Assert.That(band, Is.EqualTo(-1));
+        }
+    }
+
+    [TestCase("\"Song Name\"", "Song Name")]
+    [TestCase("\"Say \"Hi\" now\"", "Say \"Hi\" now")]
+    [TestCase("\"AC\\\"", "AC\\")]
+    [TestCase("\" Song Name \"", "Song Name")]
+    [TestCase("\"Song Name", "Song Name")]
+    [TestCase("\"\"", "")]
+    public void Add_ReadsChartTextBetweenTheFirstAndLastQuotationMarks(string rawValue, string expected)
+    {
+        var collection = new IniModifierCollection();
+
+        AddModifier(collection, "name", rawValue, ModifierType.String, true);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(collection.Extract("name", out string name), Is.True);
+            Assert.That(name, Is.EqualTo(expected));
+        }
+    }
+
     [Test]
     public void Union_PreservesExistingNonDefaultValuesAndFillsDefaults()
     {
@@ -112,7 +305,7 @@ public class IniModifierCollectionTests
         }
     }
 
-    private static void AddModifier(IniModifierCollection collection, string output, string rawValue, ModifierType type)
+    private static void AddModifier(IniModifierCollection collection, string output, string rawValue, ModifierType type, bool isChartFile = false)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(rawValue);
         using var buffer = FixedArray<byte>.Alloc(bytes.Length);
@@ -122,7 +315,29 @@ public class IniModifierCollectionTests
         YARGTextReader.SkipPureWhitespace(ref container);
 
         var outline = new IniModifierOutline(output, type);
+        collection.Add(ref container, in outline, isChartFile);
+    }
+
+    private static void AddModifier(IniModifierCollection collection, in IniModifierOutline outline, string rawValue)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(rawValue);
+        using var buffer = FixedArray<byte>.Alloc(bytes.Length);
+        bytes.CopyTo(buffer.Span);
+
+        var container = new YARGTextContainer<byte>(buffer, YARGTextReader.UTF8Strict);
+        YARGTextReader.SkipPureWhitespace(ref container);
         collection.Add(ref container, in outline, false);
+    }
+
+    private static long ExtractAsLong(IniModifierCollection collection, in IniModifierOutline outline)
+    {
+        switch (outline.Type)
+        {
+            case ModifierType.Int16 when collection.Extract(outline.Output, out short value): return value;
+            case ModifierType.Int32 when collection.Extract(outline.Output, out int value): return value;
+            case ModifierType.Int64 or ModifierType.Delay when collection.Extract(outline.Output, out long value): return value;
+            default: return long.MinValue;
+        }
     }
 
     private static void AddSngModifier(
@@ -130,14 +345,15 @@ public class IniModifierCollectionTests
         string output,
         string rawValue,
         ModifierType type,
-        int? length = null)
+        int? length = null,
+        bool allowsNegative = false)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(rawValue);
         using var buffer = FixedArray<byte>.Alloc(bytes.Length);
         bytes.CopyTo(buffer.Span);
 
         var container = new YARGTextContainer<byte>(buffer, YARGTextReader.UTF8Strict);
-        var outline = new IniModifierOutline(output, type);
+        var outline = new IniModifierOutline(output, type, allowsNegative);
         collection.AddSng(ref container, length ?? bytes.Length, in outline);
     }
 }
