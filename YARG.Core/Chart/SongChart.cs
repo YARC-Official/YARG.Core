@@ -174,7 +174,6 @@ namespace YARG.Core.Chart
             CreateCrowdEvents();
 
             PostProcessSections();
-            FixDrumPhraseEnds();
         }
 
         public void Append(SongChart song)

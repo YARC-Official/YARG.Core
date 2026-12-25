@@ -19,6 +19,9 @@ namespace MoonscraperChartEditor.Song.IO
     {
         private const int SOLO_END_CORRECTION_OFFSET = -1;
 
+        // A drum note held into a tom marker is a tom if it started fewer than this many ticks before the marker
+        private const uint TOM_MARKER_HELD_NOTE_TICKS = 10;
+
         // true == override existing track, false == discard if already exists
         private static readonly Dictionary<string, bool> TrackOverrides = new()
         {
@@ -111,7 +114,12 @@ namespace MoonscraperChartEditor.Song.IO
             public List<EventProcessFn> sysexProcessList;
             public IReadOnlyList<EventProcessFn> postProcessList;
 
-            // Whether a drums tom marker covers a note, which makes the drums pro
+            // The start tick and pad of each drums tom marker, and the end tick of each drum note as written, before
+            // the sustain cutoff, for the notes held into a tom marker (ApplyTomMarkerHeldNotes)
+            public List<(uint startTick, int pad)> tomMarkerStarts;
+            public Dictionary<(MoonSong.Difficulty difficulty, uint tick, int pad), uint> drumNoteWrittenEnds;
+
+            // Whether a drums tom marker covers a note or has one held into it, which makes the drums pro
             public bool tomMarker;
         }
 
@@ -161,19 +169,14 @@ namespace MoonscraperChartEditor.Song.IO
             };
 
             // Apply settings
+            // The defaults are a 1/12th note, +1 for a small bit of leniency
             song.hopoThreshold = settings.HopoThreshold > ParseSettings.SETTING_DEFAULT
-                // +1 for a small bit of leniency
-                ? (uint)settings.HopoThreshold + 1
+                ? (uint)settings.HopoThreshold
                 : (song.resolution / 3) + 1;
 
             if (settings.SustainCutoffThreshold <= ParseSettings.SETTING_DEFAULT)
             {
-                settings.SustainCutoffThreshold = song.resolution / 3;
-            }
-            else if (settings.SustainCutoffThreshold == 0)
-            {
-                // Limit minimum cutoff to 1 tick, non - sustain notes created by charting programs are 1 tick
-                settings.SustainCutoffThreshold = 1;
+                settings.SustainCutoffThreshold = (song.resolution / 3) + 1;
             }
 
             // The sync track is the very first track in the file
@@ -807,7 +810,7 @@ namespace MoonscraperChartEditor.Song.IO
             var timedEvent = eventProcessParams.timedEvent;
             uint tick = (uint)timedEvent.startTick;
             uint sus = (uint)timedEvent.length;
-            if (sustainCutoff && sus < eventProcessParams.settings.SustainCutoffThreshold)
+            if (sustainCutoff && sus <= eventProcessParams.settings.SustainCutoffThreshold)
             {
                 sus = 0;
             }
@@ -981,6 +984,9 @@ namespace MoonscraperChartEditor.Song.IO
             if (endTick > startTick)
                 --endTick;
 
+            // For the notes held into the marker, which ApplyTomMarkerHeldNotes reads once every marker is applied
+            (eventProcessParams.tomMarkerStarts ??= new()).Add((startTick, pad));
+
             // A marker that covers a note of any difficulty, kicks included, makes the drums pro.
             // Delay the check until all the notes are in.
             eventProcessParams.forcingProcessList.Add((ref EventProcessParams processParams) =>
@@ -998,16 +1004,34 @@ namespace MoonscraperChartEditor.Song.IO
             });
         }
 
+        // A drum note's sustain is cut as other notes' are, but whether it's held into a tom marker depends on its
+        // note-off as written, so keep its end tick for ApplyTomMarkerHeldNotes
+        private static void ProcessNoteOnEventAsDrumNote(ref EventProcessParams eventProcessParams, MoonSong.Difficulty diff,
+            int pad, MoonNote.Flags defaultFlags)
+        {
+            var timedEvent = eventProcessParams.timedEvent;
+            var key = (diff, (uint)timedEvent.startTick, pad);
+            uint writtenEnd = (uint)timedEvent.endTick;
+            var writtenEnds = eventProcessParams.drumNoteWrittenEnds ??= new();
+            // Of two notes of one pad on a tick, which become one note, the later note-off counts
+            if (!writtenEnds.TryGetValue(key, out uint otherEnd) || writtenEnd > otherEnd)
+                writtenEnds[key] = writtenEnd;
+
+            ProcessNoteOnEventAsNote(ref eventProcessParams, diff, pad, defaultFlags);
+        }
+
         private static void ProcessNoteOnEventAsFlagTogglePostDelay(ref EventProcessParams eventProcessParams, uint startTick, uint endTick, MoonNote.Flags flags, int individualNoteSpecifier)   // individualNoteSpecifier as -1 to apply to the whole chord
         {
             var song = eventProcessParams.song;
             var instrument = eventProcessParams.instrument;
 
             // Extend the lookup window backward to catch notes whose note-off would have overlapped
-            // the marker start before note lengths were zeroed out during parsing.
-            uint noteSnapThreshold = (uint)eventProcessParams.settings.NoteSnapThreshold;
-            uint lookbackStart = noteSnapThreshold > 0 && startTick >= noteSnapThreshold
-                ? startTick - noteSnapThreshold
+            // the marker start before note lengths were zeroed out during parsing. A tom marker, the only marker
+            // that toggles the cymbal flag, reads the notes before it by Rock Band's rule instead
+            // (ApplyTomMarkerHeldNotes).
+            uint markerLookback = flags != MoonNote.Flags.ProDrums_Cymbal ? (uint)eventProcessParams.settings.MarkerLookback : 0;
+            uint lookbackStart = markerLookback > 0 && startTick >= markerLookback
+                ? startTick - markerLookback
                 : startTick;
 
             foreach (var difficulty in EnumExtensions<MoonSong.Difficulty>.Values)
