@@ -257,7 +257,7 @@ namespace YARG.Core.Chart
 
                 var rawEvent = _rawEvents[_rawEventIndex];
                 var nextEvent = _rawEvents[_rawEventIndex + 1];
-
+                // TODO: may cause issues, e.g. in a 10 on, 20 singalong_on, 30 off, 40 singalong_off, both events will not be added.
                 // If the event is on, check that the next is off and if so calculate the length and add to the list
                 if ((rawEvent.Name == "on" && nextEvent.Type == rawEvent.Type && nextEvent.Name == "off") ||
                     (rawEvent.Name == "singalong_on" && nextEvent.Type == rawEvent.Type && nextEvent.Name == "singalong_off"))
@@ -272,24 +272,6 @@ namespace YARG.Core.Chart
                 }
 
                 _rawEventIndex++;
-            }
-
-            // Now we need to sort the list and coalesce any that fall on the same tick
-            PerformerEvents.Sort((a, b) => a.Tick.CompareTo(b.Tick));
-
-            // Reverse search since we will likely be removing elements
-            for (var i = PerformerEvents.Count - 1; i > 0; i--)
-            {
-                var a = PerformerEvents[i];
-                var b = PerformerEvents[i - 1];
-
-                if (a.Tick == b.Tick && a.Type == b.Type)
-                {
-                    // Create a combined event, replace i - 1, and remove i
-                    var performers = a.Performers | b.Performers;
-                    PerformerEvents[i - 1] = new PerformerEvent(b.Type, performers, b.Time, a.TimeLength, b.Tick, a.TickLength);
-                    PerformerEvents.RemoveAt(i);
-                }
             }
         }
 
@@ -319,22 +301,29 @@ namespace YARG.Core.Chart
             }
         }
 
+        // Keys excluded since in RB it replaces one of these instruments, and vocals does not do singalongs.
+        private static readonly Performer[] AllSingalongPerformers = { Performer.Bass, Performer.Drums, Performer.Guitar };
+        private static readonly Performer[] BassSingalongPerformers = { Performer.Bass };
+        private static readonly Performer[] DrumsSingalongPerformers = { Performer.Drums };
+        private static readonly Performer[] GuitarSingalongPerformers = { Performer.Guitar };
+
         private void HandleSingalongsFromLipsync()
         {
             var singalongEvents = new List<PerformerEvent>();
-            Dictionary<Visemes, double?> visemeGroupStartTime = new()
-            {
-                { Visemes.bass_singalong, null },
-                { Visemes.drum_singalong, null },
-                { Visemes.guitar_singalong, null },
-                { Visemes.singalong, null }
-            };
             foreach (var partData in _lipsyncData)
             {
                 if (partData is null)
                 {
                     continue;
                 }
+
+                Dictionary<Visemes, double?> visemeGroupStartTime = new()
+                {
+                    { Visemes.bass_singalong, null },
+                    { Visemes.drum_singalong, null },
+                    { Visemes.guitar_singalong, null },
+                    { Visemes.singalong, null }
+                };
 
                 foreach (var frame in partData)
                 {
@@ -350,35 +339,27 @@ namespace YARG.Core.Chart
                     }
                     else if (frame.Value == 0)
                     {
-                        // Group has ended, add a singalong event if we have a start time
+                        // Group has ended, add a singalong event per performer if we have a start time
                         if (visemeGroupStartTime.TryGetValue(frame.Viseme, out var startTime) && startTime.HasValue)
                         {
                             // ReSharper disable once SwitchExpressionHandlesSomeKnownEnumValuesWithExceptionInDefault
                             var performers = frame.Viseme switch
                             {
-                                Visemes.bass_singalong   => Performer.Bass,
-                                Visemes.drum_singalong   => Performer.Drums,
-                                Visemes.guitar_singalong => Performer.Guitar,
-                                // Keys excluded since in RB it replaces one of these instruments, and vocals does not do singalongs.
-                                Visemes.singalong        => Performer.Bass | Performer.Drums | Performer.Guitar,
+                                Visemes.bass_singalong   => BassSingalongPerformers,
+                                Visemes.drum_singalong   => DrumsSingalongPerformers,
+                                Visemes.guitar_singalong => GuitarSingalongPerformers,
+                                Visemes.singalong        => AllSingalongPerformers,
                                 _                        => throw new Exception("Unreachable.")
                             };
+
                             var startTick = _chart.SyncTrack.TimeToTick(startTime.Value);
-                            var tickLength = _chart.SyncTrack.TimeToTick(frame.StartTime - startTime.Value);
-                            if (singalongEvents.Count > 0 && singalongEvents[^1].Tick == startTick && singalongEvents[^1].TickLength == tickLength)
+                            var tickLength = _chart.SyncTrack.TimeToTick(frame.StartTime) - startTick;
+                            var timeLength = frame.StartTime - startTime.Value;
+
+                            foreach (var performer in performers)
                             {
-                                // Merge with previous event
-                                var lastEvent = singalongEvents[^1];
-                                singalongEvents[^1] = new PerformerEvent(PerformerEventType.Singalong,
-                                    lastEvent.Performers | performers, lastEvent.Time, lastEvent.TimeLength,
-                                    lastEvent.Tick, lastEvent.TickLength);
-                            }
-                            else
-                            {
-                                singalongEvents.Add(new PerformerEvent(PerformerEventType.Singalong, performers,
-                                    startTime.Value, frame.StartTime - startTime.Value,
-                                    _chart.SyncTrack.TimeToTick(startTime.Value),
-                                    _chart.SyncTrack.TimeToTick(frame.StartTime - startTime.Value)));
+                                singalongEvents.Add(new PerformerEvent(PerformerEventType.Singalong, performer,
+                                    startTime.Value, timeLength, startTick, tickLength));
                             }
                         }
                         visemeGroupStartTime[frame.Viseme] = null;
@@ -386,16 +367,16 @@ namespace YARG.Core.Chart
                 }
             }
             singalongEvents.Sort((a, b) => a.Tick.CompareTo(b.Tick));
-            // Merge same-tick events
+
+            // Remove exact duplicates TODO: does this actually happen in practice?
             for (var i = singalongEvents.Count - 1; i > 0; i--)
             {
                 var a = singalongEvents[i];
                 var b = singalongEvents[i - 1];
-                if (a.Tick == b.Tick && a.TickLength == b.TickLength)
+                if (a.Tick == b.Tick && a.Performer == b.Performer && a.TickLength == b.TickLength)
                 {
-                    singalongEvents[i - 1] = new PerformerEvent(PerformerEventType.Singalong, a.Performers | b.Performers,
-                        b.Time, b.TimeLength, b.Tick, b.TickLength);
                     singalongEvents.RemoveAt(i);
+                    YargLogger.LogFormatDebug("Removed duplicate singalong event at tick {0}", a.Tick);
                 }
             }
 

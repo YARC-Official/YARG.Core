@@ -18,12 +18,6 @@ namespace YARG.Core.Chart
             var stageEvents = new List<StageEffectEvent>();
             var cameraCutEvents = new List<CameraCutEvent>();
 
-            // For merging spotlights/singalongs into a single event
-            MoonVenue? spotlightCurrentEvent = null;
-            MoonVenue? singalongCurrentEvent = null;
-            var spotlightPerformers = Performer.None;
-            var singalongPerformers = Performer.None;
-
             // We need to do the same for camera cut events
             MoonVenue? cameraCutCurrentEvent = null;
             var currentCutConstraints = CameraCutEvent.CameraCutConstraint.None;
@@ -78,15 +72,13 @@ namespace YARG.Core.Chart
 
                     case VenueLookup.Type.Singalong:
                     {
-                        HandlePerformerEvent(performerEvents, PerformerEventType.Singalong, moonVenue,
-                            ref singalongCurrentEvent, ref singalongPerformers);
+                        AddPerformerEvent(performerEvents, PerformerEventType.Singalong, moonVenue);
                         break;
                     }
 
                     case VenueLookup.Type.Spotlight:
                     {
-                        HandlePerformerEvent(performerEvents, PerformerEventType.Spotlight, moonVenue,
-                            ref spotlightCurrentEvent, ref spotlightPerformers);
+                        AddPerformerEvent(performerEvents, PerformerEventType.Spotlight, moonVenue);
                         break;
                     }
 
@@ -101,11 +93,6 @@ namespace YARG.Core.Chart
                     }
 
                     case VenueLookup.Type.CameraCut:
-                    {
-                        HandleCameraCutEvent(cameraCutEvents, moonVenue, ref cameraCutCurrentEvent, ref currentCutConstraints, ref currentCutSubjects);
-                        break;
-                    }
-
                     case VenueLookup.Type.CameraCutConstraint:
                     {
                         HandleCameraCutEvent(cameraCutEvents, moonVenue, ref cameraCutCurrentEvent, ref currentCutConstraints, ref currentCutSubjects);
@@ -121,8 +108,6 @@ namespace YARG.Core.Chart
             }
 
             // Flush tracked events
-            FinalizePerformerEvent(performerEvents, PerformerEventType.Spotlight, ref spotlightCurrentEvent, spotlightPerformers);
-            FinalizePerformerEvent(performerEvents, PerformerEventType.Singalong, ref singalongCurrentEvent, singalongPerformers);
             if (postProcessingCurrentEvent != null && postProcessingCurrentType != null)
             {
                 FinalizePostProcessingEvent(postProcessingEvents, postProcessingCurrentType.Value,
@@ -168,18 +153,18 @@ namespace YARG.Core.Chart
                     }
 
                     // If we are here, we are at the first event and were not preceded by a constraint
-                    currentCutSubjects.Add(currentCutSubject);
                     constraints = CameraCutEvent.CameraCutConstraint.None;
+                    // subject is added later
                 }
 
-                currentEvent = moonEvent;
+                currentEvent = moonEvent.Clone();
             }
             else if (currentEvent.tick != moonEvent.tick)
             {
                 // Moving on to the next event, so save previous
                 FinalizeCameraCutEvent(events, currentEvent, constraints, currentCutSubjects);
 
-                currentEvent = moonEvent;
+                currentEvent = moonEvent.Clone();
                 constraints = CameraCutEvent.CameraCutConstraint.None;
                 currentCutSubjects.Clear();
             }
@@ -198,6 +183,8 @@ namespace YARG.Core.Chart
                 {
                     currentCutSubjects.Add(subject);
                 }
+                // If this is a camera cut, and NOT a constraint, extend the length of the current event to the longer of the two
+                currentEvent.length = Math.Max(currentEvent.length, moonEvent.length);
             }
         }
 
@@ -227,53 +214,20 @@ namespace YARG.Core.Chart
             events.Add(cameraCut);
         }
 
-        private void HandlePerformerEvent(
+        private void AddPerformerEvent(
             List<PerformerEvent> events,
             PerformerEventType type,
-            MoonVenue moonEvent,
-            ref MoonVenue? currentEvent,
-            ref Performer performers
+            MoonVenue moonEvent
         )
         {
-            // First event
-            if (currentEvent == null)
-            {
-                currentEvent = moonEvent;
-            }
-            // Start of a new event
-            else if (currentEvent.tick != moonEvent.tick && performers != Performer.None)
-            {
-                FinalizePerformerEvent(events, type, ref currentEvent, performers);
-
-                // Track new event
-                currentEvent = moonEvent;
-                performers = Performer.None;
-            }
-
             // Sing-along events are not optional, use the text directly
             if (PerformerLookup.TryGetValue(moonEvent.text, out var performer))
             {
-                performers |= performer;
+                events.OrderedInsert(new PerformerEvent(type, performer, _moonSong.TickToTime(moonEvent.tick), GetLengthInTime(moonEvent), moonEvent.tick, moonEvent.length));
             }
-        }
-
-        private void FinalizePerformerEvent(
-            List<PerformerEvent> events,
-            PerformerEventType type,
-            ref MoonVenue? currentEvent,
-            Performer performers
-        )
-        {
-            if (currentEvent != null)
+            else
             {
-                events.OrderedInsert(new(
-                    type,
-                    performers,
-                    _moonSong.TickToTime(currentEvent.tick),
-                    GetLengthInTime(currentEvent),
-                    currentEvent.tick,
-                    currentEvent.length
-                ));
+                YargLogger.LogFormatTrace("Invalid performer event '{0}'!", moonEvent.text);
             }
         }
 
@@ -286,6 +240,8 @@ namespace YARG.Core.Chart
             ref bool isTransitionStart
         )
         {
+            var sixteenthNote = _moonSong.syncTrack.Resolution / 4;
+
             // No currently tracked event
             if (currentEvent == null)
             {
@@ -293,8 +249,6 @@ namespace YARG.Core.Chart
                 // directly without tracking
                 if (moonEvent.length > 0)
                 {
-                    var sixteenthNote = _moonSong.syncTrack.Resolution / 4;
-
                     // If it is less than a 16th note, treat it as if the length were 0
                     if (moonEvent.length < sixteenthNote)
                     {
@@ -329,6 +283,13 @@ namespace YARG.Core.Chart
             if (isTransitionStart)
             {
                 currentEvent.length = moonEvent.tick - currentEvent.tick;
+
+                // If it is less than a 16th note, treat it as if the length were 0
+                if (currentEvent.length < sixteenthNote)
+                {
+                    currentEvent.length = 0;
+                }
+
                 FinalizePostProcessingEvent(events, type, ref currentEvent);
             }
             else
