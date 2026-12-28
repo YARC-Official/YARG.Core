@@ -147,10 +147,10 @@ namespace YARG.Core.Engine
         // Instrument groups whose combination cannot be the source of a unison
         public static readonly List<List<Instrument>> InstrumentGroups = new List<List<Instrument>>()
         {
-            new List<Instrument> { Instrument.FiveFretGuitar, Instrument.ProGuitar_17Fret, Instrument.ProGuitar_22Fret, Instrument.SixFretGuitar, Instrument.FiveFretCoopGuitar, Instrument.FiveFretRhythm },
+            new List<Instrument> { Instrument.FiveFretGuitar, Instrument.FiveFretCoopGuitar, Instrument.FiveFretRhythm, Instrument.ProGuitar_17Fret, Instrument.ProGuitar_22Fret, Instrument.SixFretGuitar, Instrument.SixFretCoopGuitar, Instrument.SixFretRhythm },
             new List<Instrument> { Instrument.FiveFretBass, Instrument.ProBass_17Fret, Instrument.ProBass_22Fret, Instrument.SixFretBass },
             new List<Instrument> { Instrument.FourLaneDrums, Instrument.FiveLaneDrums, Instrument.ProDrums, Instrument.EliteDrums },
-            new List<Instrument> { Instrument.Keys, Instrument.ProKeys }
+            new List<Instrument> { Instrument.Keys, Instrument.SixLaneKeys, Instrument.ProKeys }
         };
 
         private void AddPlayerToUnisons(EngineContainer engineContainer, SongChart chart)
