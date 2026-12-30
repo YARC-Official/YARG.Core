@@ -90,7 +90,7 @@ namespace YARG.Core.Engine
         /// WARNING: The new chart must be a different difficulty of the original chart, don't go passing in an arbitrary chart.<br/>
         /// </summary>
         /// <param name="chart"></param>
-        public void ReplaceChart(InstrumentDifficulty<TNoteType> chart)
+        public virtual void ReplaceChart(InstrumentDifficulty<TNoteType> chart)
         {
             Chart = chart;
             Notes = chart.Notes;
@@ -560,6 +560,7 @@ namespace YARG.Core.Engine
             foreach (var solo in Solos)
             {
                 solo.NotesHit = 0;
+                solo.HiddenNoteCount = 0;
                 solo.SoloBonus = 0;
             }
 
@@ -898,6 +899,11 @@ namespace YARG.Core.Engine
             UpdateStars();
         }
 
+        protected virtual bool IsNoteInFill(TNoteType note)
+        {
+            return false;
+        }
+
         protected void HandleSoloNote(TNoteType note)
         {
             if (!note.IsSolo)
@@ -917,7 +923,11 @@ namespace YARG.Core.Engine
                 StartSolo();
             }
 
-            if (note.WasHit)
+            if (IsNoteInFill(note))
+            {
+                Solos[CurrentSoloIndex].HiddenNoteCount++;
+            }
+            else if (note.WasHit)
             {
                 Solos[CurrentSoloIndex].NotesHit++;
             }
@@ -1378,7 +1388,7 @@ namespace YARG.Core.Engine
 
             double soloPercentage = currentSolo.NotesHit / (double) currentSolo.NoteCount;
 
-            if (soloPercentage < 0.6)
+            if (currentSolo.NoteCount == 0 || soloPercentage < 0.6)
             {
                 currentSolo.SoloBonus = 0;
             }

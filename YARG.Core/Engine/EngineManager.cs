@@ -161,6 +161,16 @@ namespace YARG.Core.Engine
                 EngineManager.OnStarPowerPhraseHit(this, note.Time);
             }
 
+            private void OnStarPowerPhraseMissed(TNoteType note)
+            {
+                // keep band unison bonus if drums are playing a fill instead
+                if (Engine is DrumsEngine drumsEngine && note is DrumNote drumNote &&
+                    drumsEngine.IsPhraseReplacedByFill(drumNote))
+                {
+                    EngineManager.OnStarPowerPhraseReplaced(this, note.Tick);
+                }
+            }
+
             public override void UpdateEngine(double time)
             {
                 Engine.Update(time);
@@ -174,11 +184,13 @@ namespace YARG.Core.Engine
             public override void SubscribeToStarPowerPhraseHit()
             {
                 Engine.OnStarPowerPhraseHit += OnStarPowerPhraseHit;
+                Engine.OnStarPowerPhraseMissed += OnStarPowerPhraseMissed;
             }
 
             public override void UnsubscribeFromStarPowerPhraseHit()
             {
                 Engine.OnStarPowerPhraseHit -= OnStarPowerPhraseHit;
+                Engine.OnStarPowerPhraseMissed -= OnStarPowerPhraseMissed;
             }
         }
 

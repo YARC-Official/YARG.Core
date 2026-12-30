@@ -6,7 +6,7 @@ using YARG.Core.Logging;
 
 namespace YARG.Core.Engine.Drums
 {
-    public abstract class DrumsEngine : BaseEngine<DrumNote, DrumsEngineParameters,
+    public abstract partial class DrumsEngine : BaseEngine<DrumNote, DrumsEngineParameters,
         DrumsStats>
     {
         public delegate void OverhitEvent();
@@ -86,11 +86,23 @@ namespace YARG.Core.Engine.Drums
             IsKickLaneActive = false;
             KickLaneAutohitExpireTime = -1;
 
+            ResetFreestyleFills();
+
             base.Reset(keepCurrentButtons);
         }
 
         public virtual void Overhit()
         {
+            if (IsFreestyleActive)
+            {
+                if (PadHit is { } pad)
+                {
+                    AddFreestyleHit(pad);
+                }
+
+                return;
+            }
+
             // Can't overhit before first note is hit/missed
             if (NoteIndex == 0)
             {
@@ -223,6 +235,12 @@ namespace YARG.Core.Engine.Drums
                 return;
             }
 
+            bool skipsGem = CurrentFill is { Gem: { WasHit: false } } && note.Tick > CurrentFill.Gem.Tick;
+            if (skipsGem)
+            {
+                SkipFreestyleGem(CurrentFill!);
+            }
+
             // Detect if the last note(s) were skipped
             bool skipped = SkipPreviousNotes(note.ParentOrSelf);
 
@@ -238,6 +256,25 @@ namespace YARG.Core.Engine.Drums
                     AwardStarPower(note);
                     EngineStats.StarPowerPhrasesHit++;
                 }
+            }
+
+            if (IsNoteInFill(note))
+            {
+                EngineStats.TotalNotes--;
+                FreestyleNoteCount++;
+                if (note.IsKickLane)
+                {
+                    IsKickLaneActive = !note.IsKickLaneEnd;
+                    UpdateKickLaneAutohitExpireTime();
+                }
+
+                base.HitNote(note);
+                return;
+            }
+
+            if (skipsGem)
+            {
+                CurrentFill = null;
             }
 
             if (!activationAutoHit && note.IsStarPowerActivator && CanStarPowerActivate && IsActivationComplete(note))
@@ -389,6 +426,8 @@ namespace YARG.Core.Engine.Drums
             uint previousTick = CurrentTick;
             uint previousSpTick = StarPowerTickPosition;
 
+            QueueFreestyleFillUpdates(previousTime, nextTime);
+
             if (IsKickLaneActive)
             {
                 if (IsTimeBetween(KickLaneAutohitExpireTime, previousTime, nextTime))
@@ -418,6 +457,12 @@ namespace YARG.Core.Engine.Drums
                 // each sub-note being individually missed.
                 note.SetHitState(true, true);
                 base.HitNote(note);
+                return;
+            }
+
+            if (IsNoteInFill(note))
+            {
+                HitNote(note, true);
                 return;
             }
 

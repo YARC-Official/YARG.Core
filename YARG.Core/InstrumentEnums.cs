@@ -122,7 +122,7 @@ namespace YARG.Core
     public enum StarPowerActivationType : byte
     {
         // Ordered chronologically -- DO NOT REORDER!!
-        Freestyle     = 0, // Old Rock Band style    // TODO: Implement
+        Freestyle     = 0, // Old Rock Band style
         RightmostLane = 1, // Modern Rock Band style // TODO: Implement
         RightmostNote = 2, // Clone Hero style
         AllNotes      = 3, // Old YARG style

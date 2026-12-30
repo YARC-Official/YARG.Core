@@ -477,8 +477,8 @@ namespace YARG.Core.Replays.Analyzer
                     // Reset the notes
                     var notes = _chart.GetDrumsTrack(profile.CurrentInstrument)
                         .GetDifficulty(profile.CurrentDifficulty).Clone();
-                    notes.SetDrumActivationFlags(profile.StarPowerActivationType);
                     profile.ApplyModifiers(notes, _chart.SyncTrack);
+                    notes.SetDrumActivationFlags(profile.StarPowerActivationType);
                     foreach (var note in notes.Notes)
                     {
                         foreach (var subNote in note.AllNotes)
