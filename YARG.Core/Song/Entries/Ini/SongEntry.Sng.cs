@@ -143,10 +143,12 @@ namespace YARG.Core.Song
                     }
                 }
             }
+            // strip the extension, add the suffix, and then add the extension back on
+            string censorSpecificBase = Path.ChangeExtension(_location, null) + censorSuffix;
 
             foreach (var format in VIDEO_EXTENSIONS)
             {
-                var censorSpecificPath = Path.ChangeExtension(_location + censorSuffix, format);
+                var censorSpecificPath = censorSpecificBase + format;
                 if (File.Exists(censorSpecificPath))
                 {
                     return new BackgroundResult(BackgroundType.Video, File.OpenRead(censorSpecificPath));
@@ -172,7 +174,7 @@ namespace YARG.Core.Song
             // Fallback to a potential external image mapped specifically to the sng
             foreach (var format in IMAGE_EXTENSIONS)
             {
-                var censorSpecificPath = Path.ChangeExtension(_location + censorSuffix, format);
+                var censorSpecificPath = censorSpecificBase + format;
                 string normalPath = Path.ChangeExtension(_location, format);
                 string path;
                 if (File.Exists(censorSpecificPath))
@@ -193,7 +195,7 @@ namespace YARG.Core.Song
                 {
                     return new BackgroundResult(image);
                 }
-                YargLogger.LogFormatError("Failed to load background image {0}", censorSpecificPath);
+                YargLogger.LogFormatError("Failed to load background image {0}", path);
             }
             return null;
         }
