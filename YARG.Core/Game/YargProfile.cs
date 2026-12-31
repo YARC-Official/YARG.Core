@@ -86,7 +86,23 @@ namespace YARG.Core.Game
 
         public bool HasValidInstrument => HasUnifiedVocalInstrument || GameMode.PossibleInstruments().Contains(CurrentInstrument);
 
-        public Guid EnginePreset;
+        /// <summary>
+        /// The engine preset of the current <see cref="GameMode"/>. Each game mode keeps its own,
+        /// so set <see cref="GameMode"/> before this.
+        /// </summary>
+        [JsonIgnore]
+        public Guid EnginePreset
+        {
+            get => _enginePresets.TryGetValue(GameMode, out var id) ? id : Game.EnginePreset.Default.Id;
+            set => _enginePresets[GameMode] = value;
+        }
+
+        [JsonProperty("EnginePresets")]
+        private Dictionary<GameMode, Guid> _enginePresets = new();
+
+        // Written as the current mode's preset so versions with one preset per profile still load it.
+        [JsonProperty("EnginePreset")]
+        private Guid _savedEnginePreset;
 
         /// <summary>
         /// Client-defined, opaque description of the custom venue character this player prefers.
@@ -261,7 +277,8 @@ namespace YARG.Core.Game
 
             Name = stream.ReadString();
 
-            EnginePreset = stream.ReadGuid();
+            // Belongs to the game mode, which is read further down
+            var enginePreset = stream.ReadGuid();
 
             ThemePreset = stream.ReadGuid();
             ColorProfile = stream.ReadGuid();
@@ -350,6 +367,8 @@ namespace YARG.Core.Game
                 GameMode = CurrentInstrument.ToNativeGameMode();
             }
 
+            EnginePreset = enginePreset;
+
             if (Version >= 7)
             {
                 OpenLaneDisplayType = (OpenLaneDisplayType) stream.ReadByte();
@@ -422,6 +441,7 @@ namespace YARG.Core.Game
             {
                 copy.CustomInstruments = new Dictionary<string, string>(CustomInstruments, CustomInstruments.Comparer);
             }
+            copy._enginePresets = new Dictionary<GameMode, Guid>(_enginePresets);
             return copy;
         }
 
@@ -596,6 +616,13 @@ namespace YARG.Core.Game
         {
             VocalBindingOrigin = null;
             LegacyVocalInstrument = null;
+            _enginePresets = null;
+        }
+
+        [OnSerializing]
+        private void UpdateSavedEnginePreset(StreamingContext context)
+        {
+            _savedEnginePreset = EnginePreset;
         }
 
         [OnDeserialized]
@@ -604,6 +631,16 @@ namespace YARG.Core.Game
             // Seed the effective harmony index from the saved preference; it is
             // re-resolved against each song's part count in difficulty select.
             _harmonyIndex = _harmonyIndexFallback;
+
+            if (_enginePresets == null)
+            {
+                // Saved with one preset for the whole profile: every mode starts from it
+                _enginePresets = new Dictionary<GameMode, Guid>();
+                foreach (var mode in EnumExtensions<GameMode>.Values)
+                {
+                    _enginePresets[mode] = _savedEnginePreset;
+                }
+            }
 
             VocalProfileMigration.CaptureLegacyOrigin(this);
             ValidatePreferredInstrument();
