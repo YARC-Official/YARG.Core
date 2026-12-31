@@ -19,6 +19,8 @@ namespace YARG.Core.IO.Ini
         Float,
         Double,
         Int64Array,
+        // Whole milliseconds like Int64, except that a value with a decimal point is not set
+        Delay,
     };
 
     public readonly struct IniModifierOutline
@@ -26,10 +28,15 @@ namespace YARG.Core.IO.Ini
         public readonly string Output;
         public readonly ModifierType Type;
 
-        public IniModifierOutline(string output, ModifierType type)
+        // Whether a negative value is valid in the key (a delay, say), so that -1 is the number -1.
+        // Otherwise -1 in a song.ini or .sng number key means not set.
+        public readonly bool AllowsNegative;
+
+        public IniModifierOutline(string output, ModifierType type, bool allowsNegative = false)
         {
             Output = output;
             Type = type;
+            AllowsNegative = allowsNegative;
         }
     };
 
@@ -70,6 +77,22 @@ namespace YARG.Core.IO.Ini
         public void Add<TChar>(ref YARGTextContainer<TChar> container, in IniModifierOutline outline, bool isChartFile)
             where TChar : unmanaged, IConvertible
         {
+            // In song.ini, -1 in a number key means not set, also over an earlier line of the key,
+            // unless the key can be negative
+            if (!isChartFile && IsMinusOne(container, in outline))
+            {
+                Remove(in outline);
+                return;
+            }
+
+            // Clone Hero reads a delay with a decimal point as seconds and a scanner as milliseconds,
+            // so it is not set and [Song]'s Offset applies
+            if (outline.Type == ModifierType.Delay && HasDecimalPoint(container, container.Length - container.Position))
+            {
+                Remove(in outline);
+                return;
+            }
+
             switch (outline.Type)
             {
                 case ModifierType.String:
@@ -87,6 +110,7 @@ namespace YARG.Core.IO.Ini
                         break;
                     }
                 case ModifierType.Int64:
+                case ModifierType.Delay:
                     {
                         if (!YARGTextReader.TryExtract(ref container, out long value))
                         {
@@ -183,6 +207,19 @@ namespace YARG.Core.IO.Ini
 
         public void AddSng(ref YARGTextContainer<byte> container, int length, in IniModifierOutline outline)
         {
+            // As in song.ini, -1 in a number key means not set, unless the key can be negative
+            if (IsMinusOne(container, in outline))
+            {
+                Remove(in outline);
+                return;
+            }
+
+            if (outline.Type == ModifierType.Delay && HasDecimalPoint(container, length))
+            {
+                Remove(in outline);
+                return;
+            }
+
             switch (outline.Type)
             {
                 case ModifierType.String:
@@ -203,6 +240,7 @@ namespace YARG.Core.IO.Ini
                         break;
                     }
                 case ModifierType.Int64:
+                case ModifierType.Delay:
                     {
                         if (!YARGTextReader.TryExtract(ref container, out long value))
                         {
@@ -293,6 +331,68 @@ namespace YARG.Core.IO.Ini
             }
         }
 
+        /// <summary>
+        /// Whether a whole-number value is -1, which in song.ini and .sng metadata means not set,
+        /// as if the key weren't there. A key that can be negative reads -1 as the number.
+        /// </summary>
+        private static bool IsMinusOne<TChar>(YARGTextContainer<TChar> text, in IniModifierOutline outline)
+            where TChar : unmanaged, IConvertible
+        {
+            if (outline.AllowsNegative)
+            {
+                return false;
+            }
+
+            switch (outline.Type)
+            {
+                case ModifierType.UInt64:
+                case ModifierType.Int64:
+                case ModifierType.Delay:
+                case ModifierType.UInt32:
+                case ModifierType.Int32:
+                case ModifierType.UInt16:
+                case ModifierType.Int16:
+                    // Read as signed, so that an unsigned key's -1 is found too
+                    return YARGTextReader.TryExtract(ref text, out long value) && value == -1;
+                default:
+                    return false;
+            }
+        }
+
+        // Whether the value's text, up to the end of its line or the given length, has a decimal point
+        private static bool HasDecimalPoint<TChar>(YARGTextContainer<TChar> text, int length)
+            where TChar : unmanaged, IConvertible
+        {
+            var span = text.GetSpanOfRemainder();
+            for (int i = 0; i < span.Length && i < length; ++i)
+            {
+                int ch = span[i].ToInt32(null);
+                if (ch == '\n' || ch == '\r')
+                {
+                    break;
+                }
+                if (ch == '.')
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void Remove(in IniModifierOutline outline)
+        {
+            switch (outline.Type)
+            {
+                case ModifierType.UInt64: _uint64s?.Remove(outline.Output); break;
+                case ModifierType.Int64:
+                case ModifierType.Delay:  _int64s?.Remove(outline.Output);  break;
+                case ModifierType.UInt32: _uint32s?.Remove(outline.Output); break;
+                case ModifierType.Int32:  _int32s?.Remove(outline.Output);  break;
+                case ModifierType.UInt16: _uint16s?.Remove(outline.Output); break;
+                case ModifierType.Int16:  _int16s?.Remove(outline.Output);  break;
+            }
+        }
+
         public void Union(IniModifierCollection source)
         {
             if (source._strings != null)
@@ -337,6 +437,16 @@ namespace YARG.Core.IO.Ini
                 && DictEmpty(_floats)
                 && DictEmpty(_doubles)
                 && DictEmpty(_int64Arrays);
+        }
+
+        /// <summary>Reads a string modifier without removing it.</summary>
+        public bool TryGet(string key, out string value)
+        {
+#if DEBUG
+            ThrowIfMismatch(key, ModifierType.String, "Mismatched modifier types - String requested");
+#endif
+            value = default!;
+            return _strings != null && _strings.TryGetValue(key, out value);
         }
 
         public bool Extract(string key, out string value)

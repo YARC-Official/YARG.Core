@@ -5,6 +5,8 @@ using NUnit.Framework;
 using YARG.Core.Chart;
 using YARG.Core.IO;
 using YARG.Core.Song;
+using YARG.Core.Song.Cache;
+using ChartFormat = YARG.Core.Song.ChartFormat;
 using MoonDifficulty = MoonscraperChartEditor.Song.MoonSong.Difficulty;
 
 namespace YARG.Core.UnitTests.Song;
@@ -372,6 +374,263 @@ public class SongEntryScanningTests
             {
                 DeltaTime = 90,
             });
+    }
+
+    private const string CHART_SONG_SECTION =
+        """
+        [Song]
+        {
+          Name = "Chart Name"
+          Artist = "Someone"
+          Charter = "Unknown Charter"
+          Genre = "rock"
+          Offset = 0.7
+          PreviewStart = 30
+          Difficulty = 4
+          Resolution = 192
+        }
+        [SyncTrack]
+        {
+          0 = TS 4
+          0 = B 120000
+        }
+        [ExpertSingle]
+        {
+          0 = N 0 0
+        }
+        """;
+
+    [Test]
+    public void ScanChart_TakesWhatSongIniLeavesOutFromChart()
+    {
+        var entry = ScanChartWithIni(
+            """
+            [song]
+            name = Test
+            song_length = 10000
+            """,
+            CHART_SONG_SECTION
+                .Replace("Charter = \"Unknown Charter\"", "Charter = \"Chart Charter\"\n  Album = \"Chart Album\"\n  Year = \", 1999\"")
+                .Replace("Genre = \"rock\"", "Genre = \"Metal\"")
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(entry.Name.Original, Is.EqualTo("Test"));
+            Assert.That(entry.Artist.Original, Is.EqualTo("Someone"));
+            Assert.That(entry.Album.Original, Is.EqualTo("Chart Album"));
+            Assert.That(entry.UnmodifiedYear, Is.EqualTo("1999"));
+            Assert.That(entry.RawGenre.Original, Is.EqualTo("Metal"));
+            Assert.That(entry.Charter.Original, Is.EqualTo("Chart Charter"));
+            Assert.That(entry.SongOffsetMilliseconds, Is.EqualTo(700));
+            Assert.That(entry.PreviewStartMilliseconds, Is.EqualTo(30000));
+        }
+    }
+
+    [Test]
+    public void ScanChart_LeavesOutChartDefaultCharterAndGenre()
+    {
+        var entry = ScanChartWithIni(
+            """
+            [song]
+            name = Test
+            song_length = 10000
+            """
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(entry.Artist.Original, Is.EqualTo("Someone"));
+            Assert.That(entry.Charter.Original, Is.EqualTo(SongMetadata.DEFAULT_CHARTER));
+            Assert.That(entry.RawGenre.Original, Is.Empty);
+        }
+    }
+
+    [TestCase("Unknown Charter")]
+    [TestCase("Chart Charter")]
+    public void ScanChart_TakesSongIniFretsOverChartCharter(string chartCharter)
+    {
+        var entry = ScanChartWithIni(
+            """
+            [song]
+            name = Test
+            frets = Real Charter
+            song_length = 10000
+            """,
+            CHART_SONG_SECTION.Replace("Charter = \"Unknown Charter\"", $"Charter = \"{chartCharter}\"")
+        );
+
+        Assert.That(entry.Charter.Original, Is.EqualTo("Real Charter"));
+    }
+
+    [Test]
+    public void ScanChart_ReadsTwoSongSectionsAsOne()
+    {
+        var entry = ScanChartWithIni(
+            """
+            [song]
+            name = Test
+            charter = Real Charter
+            song_length = 10000
+            [Song]
+            preview_start_time = 0
+            """
+        );
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(entry.Name.Original, Is.EqualTo("Test"));
+            Assert.That(entry.Charter.Original, Is.EqualTo("Real Charter"));
+            Assert.That(entry.PreviewStartMilliseconds, Is.EqualTo(0));
+        }
+    }
+
+    [TestCase("-1", 30000L)]
+    [TestCase("45000", 45000L)]
+    public void ScanChart_TakesPreviewStartFromChartWhenSongIniLeavesItUnset(string previewStartTime, long expected)
+    {
+        var entry = ScanChartWithIni(
+            $"""
+            [song]
+            name = Test
+            song_length = 10000
+            preview_start_time = {previewStartTime}
+            """
+        );
+
+        Assert.That(entry.PreviewStartMilliseconds, Is.EqualTo(expected));
+    }
+
+    [TestCase("", -1L)]
+    [TestCase("preview_start_time = -1", -1L)]
+    [TestCase("preview_start_time = 0", 0L)]
+    public void ScanChart_ReadsChartPreviewStartOfZeroAsNotSet(string previewStartLine, long expected)
+    {
+        var entry = ScanChartWithIni(
+            $"""
+            [song]
+            name = Test
+            song_length = 10000
+            {previewStartLine}
+            """,
+            CHART_SONG_SECTION.Replace("PreviewStart = 30", "PreviewStart = 0")
+        );
+
+        Assert.That(entry.PreviewStartMilliseconds, Is.EqualTo(expected));
+    }
+
+    [TestCase("-1", 4)]
+    [TestCase("2", 2)]
+    public void ScanChart_TakesBandDifficultyFromChartWhenSongIniLeavesItUnset(string diffBand, int expected)
+    {
+        var entry = ScanChartWithIni(
+            $"""
+            [song]
+            name = Test
+            song_length = 10000
+            diff_band = {diffBand}
+            """
+        );
+
+        Assert.That(entry.BandDifficulty, Is.EqualTo(expected));
+    }
+
+    [TestCase("", -1)]
+    [TestCase("diff_band = -1", -1)]
+    [TestCase("diff_band = 0", 0)]
+    public void ScanChart_ReadsChartDifficultyOfZeroAsNoBandDifficulty(string diffBandLine, int expected)
+    {
+        var entry = ScanChartWithIni(
+            $"""
+            [song]
+            name = Test
+            song_length = 10000
+            {diffBandLine}
+            """,
+            CHART_SONG_SECTION.Replace("Difficulty = 4", "Difficulty = 0")
+        );
+
+        Assert.That(entry.BandDifficulty, Is.EqualTo(expected));
+    }
+
+    // A delay with a decimal point is not set, so the chart's Offset (0.7 seconds) applies, as with no delay line
+    [TestCase("100.5", 700L)]
+    [TestCase("0.24", 700L)]
+    [TestCase(".5", 700L)]
+    [TestCase("100.0", 700L)]
+    [TestCase("-12.7", 700L)]
+    [TestCase("100", 100L)]
+    [TestCase("-12", -12L)]
+    [TestCase("0", 700L)]
+    public void ScanChart_ReadsDelayWithADecimalPointAsNotSet(string delay, long expected)
+    {
+        var entry = ScanChartWithIni(
+            $"""
+            [song]
+            name = Test
+            song_length = 10000
+            delay = {delay}
+            """
+        );
+
+        Assert.That(entry.SongOffsetMilliseconds, Is.EqualTo(expected));
+    }
+
+    // -1 is a valid delay: the audio plays 1 ms earlier, and the chart's Offset (0.7 seconds) doesn't apply
+    [Test]
+    public void ScanChart_ReadsDelayOfMinusOneAsTheNumberOverChartOffset()
+    {
+        var entry = ScanChartWithIni(
+            """
+            [song]
+            name = Test
+            song_length = 10000
+            delay = -1
+            """
+        );
+
+        Assert.That(entry.SongOffsetMilliseconds, Is.EqualTo(-1L));
+    }
+
+    [TestCase("100.5")]
+    [TestCase("0.24")]
+    [TestCase("-12.7")]
+    public void ScanChart_PlaysAtZeroForDelayWithADecimalPointAndNoOffset(string delay)
+    {
+        var entry = ScanChartWithIni(
+            $"""
+            [song]
+            name = Test
+            song_length = 10000
+            delay = {delay}
+            """,
+            CHART_SONG_SECTION.Replace("  Offset = 0.7", "")
+        );
+
+        Assert.That(entry.SongOffsetMilliseconds, Is.Zero);
+    }
+
+    private static UnpackedIniEntry ScanChartWithIni(string iniText, string chartText = CHART_SONG_SECTION)
+    {
+        string directory = Path.Combine(Path.GetTempPath(), $"yarg-scan-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string iniPath = Path.Combine(directory, "song.ini");
+            File.WriteAllText(iniPath, iniText);
+            string chartPath = Path.Combine(directory, "notes.chart");
+            File.WriteAllText(chartPath, chartText);
+
+            var collection = new FileCollection(new DirectoryInfo(directory));
+            var result = UnpackedIniEntry.ProcessNewEntry(directory, new FileInfo(chartPath), ChartFormat.Chart,
+                new FileInfo(iniPath), "", collection);
+            Assert.That(result.HasValue, Is.True, $"Expected the scan to succeed, but got {result.Error}.");
+            return result.Value;
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
     }
 
     private static TrackChunk MakeSyncTrack()
