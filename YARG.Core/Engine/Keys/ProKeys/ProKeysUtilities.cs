@@ -118,21 +118,7 @@ namespace YARG.Core.Engine.Keys
                 return true;
             }
 
-            if (IsWhiteKey(noteIndex))
-            {
-                if (IsWhiteKey(adjacentNoteIndex) && difference == 2)
-                {
-                    return true;
-                }
-            } else if (IsBlackKey(noteIndex))
-            {
-                if (IsBlackKey(adjacentNoteIndex) && difference == 2)
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return difference == 2 && IsBlackKey(noteIndex % 12) == IsBlackKey(adjacentNoteIndex % 12);
         }
 
         public const int LOW_C = 0;

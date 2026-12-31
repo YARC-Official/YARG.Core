@@ -297,6 +297,28 @@ public class KeysEngineTester : EngineTester
     }
 
     [Test]
+    public void ProKeysResetDropsAHeldSustain()
+    {
+        var sustain = new ProKeysNote(0, ProKeysNoteFlags.None, NoteFlags.None, 1.0, 2.0, 960, 1920).Clone();
+        var laterNote = new ProKeysNote(4, ProKeysNoteFlags.None, NoteFlags.None, 2.0, 0, 1920, 0).Clone();
+        sustain.NextNote = laterNote;
+        laterNote.PreviousNote = sustain;
+        var notes = new InstrumentDifficulty<ProKeysNote>(Instrument.ProKeys, Difficulty.Expert,
+            [sustain, laterNote], new(), new());
+        var engine = new YargProKeysEngine(notes, CreateSyncTrack(),
+            CreateKeysEngineParameters(releaseKeysCanHitNotes: false), false);
+
+        PressKey(engine, 1.0, ProKeysAction.Key1);
+        PressKey(engine, 2.0, ProKeysAction.Key5);
+        engine.Update(2.1);
+        engine.Reset(true);
+        engine.Update(0.4);
+        engine.Update(0.6);
+
+        Assert.That(engine.EngineStats.TotalScore, Is.Zero);
+    }
+
+    [Test]
     public void MatchingKeyBeforeChordTremoloLaneStart_DoesNotOverhit()
     {
         var (engine, notes) = CreateChordTremoloLaneProximityEngine();
@@ -515,17 +537,17 @@ public class KeysEngineTester : EngineTester
         return new HitWindowSettings(0.1, 0.1, 1.0, false, 0, 1.0, 1.0, 0.15, 0.25);
     }
 
-    private static void PressKey(YargFiveLaneKeysEngine engine, double time, ProKeysAction action)
+    private static void PressKey(BaseEngine engine, double time, ProKeysAction action)
     {
         QueueInput(engine, GameInput.Create(time, action, true));
     }
 
-    private static void ReleaseKey(YargFiveLaneKeysEngine engine, double time, ProKeysAction action)
+    private static void ReleaseKey(BaseEngine engine, double time, ProKeysAction action)
     {
         QueueInput(engine, GameInput.Create(time, action, false));
     }
 
-    private static void QueueInput(YargFiveLaneKeysEngine engine, GameInput input)
+    private static void QueueInput(BaseEngine engine, GameInput input)
     {
         engine.QueueInput(ref input);
         engine.Update(input.Time);

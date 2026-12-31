@@ -15,7 +15,6 @@ namespace YARG.Core.Chart
 
         public InstrumentTrack<DrumNote> LoadDrumsTrack(Instrument instrument, InstrumentTrack<EliteDrumNote>? eliteDrumsFallback)
         {
-            _mixSetting = DrumsMixSetting.None;
             return instrument.ToNativeGameMode() switch
             {
                 GameMode.FourLaneDrums => LoadDrumsTrack(instrument, CreateFourLaneDrumNote, eliteDrumsFallback),
@@ -32,12 +31,12 @@ namespace YARG.Core.Chart
 
             var difficulties = new Dictionary<Difficulty, InstrumentDifficulty<DrumNote>>()
             {
-                { Difficulty.Beginner, LoadDifficulty(instrument, Difficulty.Beginner, beginnerNoteDelegate, HandleTextEvent, finalPassDelegate: DrumsFinalPass) },
-                { Difficulty.Easy, LoadDifficulty(instrument, Difficulty.Easy, createNote, HandleTextEvent, finalPassDelegate: DrumsFinalPass) },
-                { Difficulty.Medium, LoadDifficulty(instrument, Difficulty.Medium, createNote, HandleTextEvent, finalPassDelegate: DrumsFinalPass) },
-                { Difficulty.Hard, LoadDifficulty(instrument, Difficulty.Hard, createNote, HandleTextEvent, finalPassDelegate: DrumsFinalPass) },
-                { Difficulty.Expert, LoadDifficulty(instrument, Difficulty.Expert, createNote, HandleTextEvent, finalPassDelegate: DrumsFinalPass) },
-                { Difficulty.ExpertPlus, LoadDifficulty(instrument, Difficulty.ExpertPlus, createNote, HandleTextEvent, finalPassDelegate: DrumsFinalPass) },
+                { Difficulty.Beginner, LoadDrumsDifficulty(instrument, Difficulty.Beginner, beginnerNoteDelegate) },
+                { Difficulty.Easy, LoadDrumsDifficulty(instrument, Difficulty.Easy, createNote) },
+                { Difficulty.Medium, LoadDrumsDifficulty(instrument, Difficulty.Medium, createNote) },
+                { Difficulty.Hard, LoadDrumsDifficulty(instrument, Difficulty.Hard, createNote) },
+                { Difficulty.Expert, LoadDrumsDifficulty(instrument, Difficulty.Expert, createNote) },
+                { Difficulty.ExpertPlus, LoadDrumsDifficulty(instrument, Difficulty.ExpertPlus, createNote) },
             };
 
             foreach (var difficulty in difficulties)
@@ -72,6 +71,13 @@ namespace YARG.Core.Chart
             }
 
             return new(instrument, difficulties, GetAnimationTrack(instrument));
+        }
+
+        private InstrumentDifficulty<DrumNote> LoadDrumsDifficulty(Instrument instrument, Difficulty difficulty,
+            CreateNoteDelegate<DrumNote> createNote)
+        {
+            _mixSetting = DrumsMixSetting.None;
+            return LoadDifficulty(instrument, difficulty, createNote, HandleTextEvent, finalPassDelegate: DrumsFinalPass);
         }
 
         // "Hand chords" are ineligible for drum trills, but chords consisting of one hand gem and a kick are eligible
@@ -481,6 +487,7 @@ namespace YARG.Core.Chart
         private InstrumentDifficulty<DrumNote> LoadFromEliteDrumsDownchartDifficulty(Instrument instrument,
             Difficulty difficulty, CreateNoteDelegate<DrumNote> createNote, ProcessTextDelegate? processText = null)
         {
+            _mixSetting = DrumsMixSetting.None;
             var downchart = _downCharts![difficulty];
 
             var notes = GetNotes(downchart, difficulty, createNote, processText);

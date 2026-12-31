@@ -164,7 +164,7 @@ namespace YARG.Core.Utility
                     var tag = span[open..end];
                     foreach (var tagText in tags)
                     {
-                        if (tag.StartsWith(tagText))
+                        if (tag.StartsWith(tagText, StringComparison.OrdinalIgnoreCase))
                         {
                             end = open;
                             break;

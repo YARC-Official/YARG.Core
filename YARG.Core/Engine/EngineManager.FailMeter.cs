@@ -131,6 +131,24 @@ namespace YARG.Core.Engine
             OnPlayerRevived?.Invoke();
         }
 
+        private void ReviveIfNobodyFailed()
+        {
+            if (!_playerFailed)
+            {
+                return;
+            }
+
+            foreach (var engine in _allEngines)
+            {
+                if (engine.HasFailed)
+                {
+                    return;
+                }
+            }
+
+            RevivePlayer();
+        }
+
         private bool UpdateHappiness()
         {
             double currentTime = _lastUpdateTime;
@@ -217,6 +235,7 @@ namespace YARG.Core.Engine
             public         float Happiness { get; protected set; } = 0.0f;
             protected      bool  NearFail         = false;
             protected      bool  ThisPlayerFailed = false;
+            internal       bool  HasFailed => ThisPlayerFailed;
 
             private bool _noFail;
 
@@ -246,6 +265,7 @@ namespace YARG.Core.Engine
             {
                 ThisPlayerFailed = false;
                 Happiness = RockMeterPreset.StartingHappiness;
+                EngineManager.ReviveIfNobodyFailed();
             }
 
             protected void OnVocalPhraseHit(double hitPercentAfterParams, bool fullPoints, bool isLastPhrase)

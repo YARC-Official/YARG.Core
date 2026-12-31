@@ -16,9 +16,13 @@ namespace YARG.Core.Engine
             public uint                          Tick                { get; }
             public uint                          TickEnd             { get; }
             public int                           PartCount           => ParticipantToPhrase.Count;
-            public int                           SuccessCount        { get; private set; }
-            public bool                          Awarded             { get; set; }
+            public int                           SuccessCount        => _successfulEngineIds.Count;
+
+            internal bool                        Decided             { get; private set; }
+
             public Dictionary<int, UnisonPhrase> ParticipantToPhrase { get; }
+
+            private readonly HashSet<int> _successfulEngineIds = new();
 
             public UnisonEvent(double time, double timeEnd, uint tick, uint tickEnd)
             {
@@ -26,8 +30,6 @@ namespace YARG.Core.Engine
                 TimeEnd = timeEnd;
                 Tick = tick;
                 TickEnd = tickEnd;
-                SuccessCount = 0;
-                Awarded = false;
                 ParticipantToPhrase = new Dictionary<int, UnisonPhrase>();
             }
 
@@ -39,34 +41,27 @@ namespace YARG.Core.Engine
             public void RemovePlayer(EngineContainer engineContainer)
             {
                 ParticipantToPhrase.Remove(engineContainer.EngineId);
+                _successfulEngineIds.Remove(engineContainer.EngineId);
             }
 
-            // Returns true if all players succesfully completed the unison
-            public bool Success(EngineContainer engineContainer)
+            public void MarkSuccess(EngineContainer engineContainer)
             {
-                if (ParticipantToPhrase.ContainsKey(engineContainer.EngineId))
-                {
-                    YargLogger.LogFormatDebug("Player {0} successfully completed unison ending at time {1}",
-                        engineContainer.EngineId, TimeEnd);
-                    SuccessCount++;
-                }
+                YargLogger.LogFormatDebug("Player {0} successfully completed unison ending at time {1}",
+                    engineContainer.EngineId, TimeEnd);
+                _successfulEngineIds.Add(engineContainer.EngineId);
+            }
 
-                if (SuccessCount == ParticipantToPhrase.Count)
-                {
-                    YargLogger.LogFormatDebug("Unison phrase ending at time {0} successfully completed by all participants",
-                        TimeEnd);
-                    return true;
-                }
+            public bool EveryoneSucceeded => SuccessCount == PartCount;
 
-                // If SuccessCount is ever greater than the number of players, something has gone seriously wrong
-                YargLogger.Assert(SuccessCount <= ParticipantToPhrase.Count, "SuccessCount mismanagement detected");
-                return false;
+            internal void MarkDecided()
+            {
+                Decided = true;
             }
 
             public void Reset()
             {
-                Awarded = false;
-                SuccessCount = 0;
+                Decided = false;
+                _successfulEngineIds.Clear();
             }
         }
 
@@ -84,7 +79,10 @@ namespace YARG.Core.Engine
             }
         }
 
+        private const int UNISON_MARKS_PER_SECOND = 100;
+
         private readonly List<UnisonEvent> _unisonEvents = new();
+        private          long              _nextUnisonMark = long.MinValue;
 
         public IReadOnlyList<UnisonEvent> UnisonEvents => _unisonEvents.AsReadOnly();
 
@@ -149,10 +147,10 @@ namespace YARG.Core.Engine
         // Instrument groups whose combination cannot be the source of a unison
         public static readonly List<List<Instrument>> InstrumentGroups = new List<List<Instrument>>()
         {
-            new List<Instrument> { Instrument.FiveFretGuitar, Instrument.ProGuitar_17Fret, Instrument.ProGuitar_22Fret, Instrument.SixFretGuitar, Instrument.FiveFretCoopGuitar, Instrument.FiveFretRhythm },
+            new List<Instrument> { Instrument.FiveFretGuitar, Instrument.FiveFretCoopGuitar, Instrument.FiveFretRhythm, Instrument.ProGuitar_17Fret, Instrument.ProGuitar_22Fret, Instrument.SixFretGuitar, Instrument.SixFretCoopGuitar, Instrument.SixFretRhythm },
             new List<Instrument> { Instrument.FiveFretBass, Instrument.ProBass_17Fret, Instrument.ProBass_22Fret, Instrument.SixFretBass },
             new List<Instrument> { Instrument.FourLaneDrums, Instrument.FiveLaneDrums, Instrument.ProDrums, Instrument.EliteDrums },
-            new List<Instrument> { Instrument.Keys, Instrument.ProKeys }
+            new List<Instrument> { Instrument.Keys, Instrument.SixLaneKeys, Instrument.ProKeys }
         };
 
         private void AddPlayerToUnisons(EngineContainer engineContainer, SongChart chart)
@@ -204,7 +202,7 @@ namespace YARG.Core.Engine
             for (int i = _unisonEvents.Count - 1; i >= 0; i--)
             {
                 var unisonEvent = _unisonEvents[i];
-                if (unisonEvent.TimeEnd < engineContainer.BaseEngine.CurrentTime)
+                if (unisonEvent.Decided)
                 {
                     // This unison has already passed, don't update it
                     continue;
@@ -335,7 +333,6 @@ namespace YARG.Core.Engine
 
         public void OnStarPowerPhraseHit(EngineContainer container, double time)
         {
-            // Find the relevant unison and increment its SuccessCount
             foreach (var unison in _unisonEvents)
             {
                 if (!unison.ParticipantToPhrase.TryGetValue(container.EngineId, out var phrase))
@@ -346,27 +343,138 @@ namespace YARG.Core.Engine
                 // so an exact match is impossible even though the phrases have identical times
                 if (phrase.Time <= time && time <= phrase.TimeEnd)
                 {
-                    if (unison.Success(container))
-                    {
-                        // Success returned true, so all the other players
-                        // were also successful
-                        YargLogger.LogDebug("EngineManager bonus SP award triggered");
-                        AwardStarPowerBonus(unison);
-                    }
-
+                    unison.MarkSuccess(container);
                     return;
                 }
             }
         }
 
-        private void AwardStarPowerBonus(UnisonEvent unison)
+        public void AwardUnisonBonuses(double inputTime, Action<EngineContainer, double> updateParticipant)
         {
-            if (unison.Awarded)
+            while (TryGetNextUnisonMark(out long mark) && GetUnisonMarkTime(mark) <= inputTime)
             {
-                YargLogger.LogDebug("Attempted to award bonus SP, but it was already awarded");
-                return;
+                CheckUnisonsAt(mark, updateParticipant);
+                _nextUnisonMark = mark + 1;
             }
 
+            _nextUnisonMark = Math.Max(_nextUnisonMark, GetFirstUnisonMarkAfter(inputTime));
+        }
+
+        private bool TryGetNextUnisonMark(out long mark)
+        {
+            mark = long.MaxValue;
+            foreach (var unison in _unisonEvents)
+            {
+                if (!unison.Decided)
+                {
+                    mark = Math.Min(mark, Math.Max(_nextUnisonMark, GetFirstUnisonMark(unison)));
+                }
+            }
+
+            return mark != long.MaxValue;
+        }
+
+        private void CheckUnisonsAt(long mark, Action<EngineContainer, double> updateParticipant)
+        {
+            double markTime = GetUnisonMarkTime(mark);
+            foreach (var engineContainer in _allEngines)
+            {
+                if (IsInOpenUnison(engineContainer, mark))
+                {
+                    updateParticipant(engineContainer, markTime);
+                }
+            }
+
+            foreach (var unison in _unisonEvents)
+            {
+                if (IsUnisonOpen(unison, mark))
+                {
+                    DecideUnison(unison, markTime);
+                }
+            }
+        }
+
+        private void DecideUnison(UnisonEvent unison, double markTime)
+        {
+            if (unison.EveryoneSucceeded)
+            {
+                unison.MarkDecided();
+                YargLogger.LogFormatDebug("Unison phrase ending at time {0} successfully completed by all participants",
+                    unison.TimeEnd);
+                AwardStarPowerBonus(unison);
+            }
+            else if (markTime >= GetLatestHitInputTime(unison))
+            {
+                unison.MarkDecided();
+            }
+        }
+
+        private bool IsInOpenUnison(EngineContainer engineContainer, long mark)
+        {
+            foreach (var unison in _unisonEvents)
+            {
+                if (IsUnisonOpen(unison, mark) && unison.ParticipantToPhrase.ContainsKey(engineContainer.EngineId))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsUnisonOpen(UnisonEvent unison, long mark)
+        {
+            return !unison.Decided && GetFirstUnisonMark(unison) <= mark;
+        }
+
+        private static double GetUnisonMarkTime(long mark) => mark / (double) UNISON_MARKS_PER_SECOND;
+
+        private static long GetFirstUnisonMarkAfter(double inputTime)
+        {
+            long mark = (long) Math.Floor(inputTime * UNISON_MARKS_PER_SECOND);
+            return GetUnisonMarkTime(mark) > inputTime ? mark : mark + 1;
+        }
+
+        private long GetFirstUnisonMark(UnisonEvent unison)
+        {
+            return (long) Math.Ceiling(GetEarliestHitInputTime(unison) * UNISON_MARKS_PER_SECOND);
+        }
+
+        private double GetEarliestHitInputTime(UnisonEvent unison)
+        {
+            double earliestInputTime = double.MaxValue;
+            foreach (var engineContainer in _allEngines)
+            {
+                if (unison.ParticipantToPhrase.TryGetValue(engineContainer.EngineId, out var phrase))
+                {
+                    double earliestHitEngineTime = phrase.Time + engineContainer.BaseEngine.EarliestHitOffset;
+                    earliestInputTime = Math.Min(earliestInputTime, engineContainer.ToInputTime(earliestHitEngineTime));
+                }
+            }
+
+            return earliestInputTime;
+        }
+
+        private double GetLatestHitInputTime(UnisonEvent unison)
+        {
+            double latestInputTime = double.MinValue;
+            foreach (var engineContainer in _allEngines)
+            {
+                if (!unison.ParticipantToPhrase.TryGetValue(engineContainer.EngineId, out var phrase))
+                {
+                    continue;
+                }
+
+                double latestHitEngineTime = phrase.TimeEnd + engineContainer.BaseEngine.LatestHitOffset;
+                double latestHitInputTime = engineContainer.ToInputTime(latestHitEngineTime);
+                latestInputTime = Math.Max(latestInputTime, latestHitInputTime);
+            }
+
+            return latestInputTime;
+        }
+
+        private void AwardStarPowerBonus(UnisonEvent unison)
+        {
             foreach (var engineContainer in _allEngines)
             {
                 if (unison.ParticipantToPhrase.ContainsKey(engineContainer.EngineId))
@@ -375,7 +483,6 @@ namespace YARG.Core.Engine
                     engineContainer.SendCommand(EngineCommandType.AwardUnisonBonus);
                 }
             }
-            unison.Awarded = true;
             OnUnisonPhraseSuccess?.Invoke();
         }
     }

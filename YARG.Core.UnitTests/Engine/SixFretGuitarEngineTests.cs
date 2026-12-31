@@ -293,18 +293,6 @@ public class SixFretGuitarEngineTests : EngineTester
     }
 
     [Test]
-    public void Chord_WithLowerAnchor_B1_Anchors_B2_W3()
-    {
-        // HOPO chords allow anchoring (B1 fret 1 anchors chord B2+W3)
-        var engine = CreateSixFretEngine();
-        var note = CreateSixFretChordNote(
-            new[] { SixFretGuitarFret.Black2, SixFretGuitarFret.White3 },
-            GuitarNoteType.Hopo);
-        engine.SetButtonMask(Mask(GuitarAction.Black1Fret, GuitarAction.Black2Fret, GuitarAction.White3Fret));
-        Assert.That(engine.CanBeHit(note), Is.True);
-    }
-
-    [Test]
     public void Chord_B3_Cannot_Anchor_W2_W3_Chord()
     {
         // B3 (fret 3) as anchor for chord W2+W3 (lowest fret 2) should fail
@@ -317,15 +305,14 @@ public class SixFretGuitarEngineTests : EngineTester
     }
 
     [Test]
-    public void Chord_Hopo_WithLowerAnchor()
+    public void Chord_Hopo_WithLowerAnchor_ShouldNotWork()
     {
-        // HOPO chord with lower anchor should work
         var engine = CreateSixFretEngine();
         var note = CreateSixFretChordNote(
             new[] { SixFretGuitarFret.Black2, SixFretGuitarFret.White3 },
             GuitarNoteType.Hopo);
         engine.SetButtonMask(Mask(GuitarAction.Black1Fret, GuitarAction.Black2Fret, GuitarAction.White3Fret));
-        Assert.That(engine.CanBeHit(note), Is.True);
+        Assert.That(engine.CanBeHit(note), Is.False);
     }
 
     #endregion

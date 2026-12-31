@@ -30,19 +30,28 @@ namespace YARG.Core.Engine
             public    List<UnisonPhrase>     UnisonPhrases           { get; }
             public    ChartStarPowerPresence StarPowerPresenceStatus { get; protected set; }
             public    RockMeterPreset        RockMeterPreset         { get; }
+            public    double                 EngineTimeOffset        { get; }
             protected List<EngineCommand>    SentCommands = new();
             private   int                    CommandCount => SentCommands.Count;
             protected EngineManager          EngineManager;
 
+            public double ToEngineTime(double inputTime) => inputTime + EngineTimeOffset;
+            public double ToInputTime(double engineTime) => engineTime - EngineTimeOffset;
+
+            internal double CurrentInputTime => ToInputTime(BaseEngine.CurrentTime);
+
+            internal void AddBandBonus(int points) => EngineManager.AddBandBonus(this, points);
+
             protected void OnStarPowerStatus(bool active)
             {
-                int count = EngineManager._starpowerCount;
-                count += active ? 1 : -1;
-                EngineManager.UpdateStarPowerCount(count);
+                int countChange = active ? 1 : -1;
+                EngineManager.RecordStarPowerChange(this, countChange);
+                EngineManager.UpdateStarPowerCount(EngineManager._starpowerCount + countChange);
             }
 
             public virtual void UnsubscribeFromEvents()
             {
+                BaseEngine.BandContainer = null;
                 BaseEngine.OnCodaStart -= EngineManager.CodaStartHandler;
                 BaseEngine.OnCodaEnd -= EngineManager.CodaEndHandler;
             }
@@ -56,13 +65,14 @@ namespace YARG.Core.Engine
             public abstract void UnsubscribeFromStarPowerPhraseHit();
 
             protected EngineContainer(int engineId, int harmonyIndex, EngineManager manager,
-                RockMeterPreset rockMeterPreset, List<UnisonPhrase> unisonPhrases)
+                RockMeterPreset rockMeterPreset, List<UnisonPhrase> unisonPhrases, double engineTimeOffset = 0)
             {
                 EngineId = engineId;
                 HarmonyIndex = harmonyIndex;
                 EngineManager = manager;
                 RockMeterPreset = rockMeterPreset;
                 UnisonPhrases = unisonPhrases;
+                EngineTimeOffset = engineTimeOffset;
             }
         }
 
@@ -76,9 +86,9 @@ namespace YARG.Core.Engine
 
             public EngineContainer(BaseEngine<TNoteType, TEngineParams, TEngineStats> engine,
                 InstrumentDifficulty<TNoteType> instrumentDifficulty, int harmonyIndex, SongChart songChart,
-                int engineId, EngineManager manager, RockMeterPreset rockMeterPreset)
+                int engineId, EngineManager manager, RockMeterPreset rockMeterPreset, double engineTimeOffset = 0)
                 : base(engineId, harmonyIndex, manager, rockMeterPreset,
-                    GetUnisonPhrases(instrumentDifficulty, songChart, engine is DrumsEngine))
+                    GetUnisonPhrases(instrumentDifficulty, songChart, engine is DrumsEngine), engineTimeOffset)
             {
                 Engine = engine;
                 InstrumentDifficulty = instrumentDifficulty;
@@ -174,16 +184,17 @@ namespace YARG.Core.Engine
 
         public EngineContainer Register<TNoteType, TEngineParams, TEngineStats>(
             BaseEngine<TNoteType, TEngineParams, TEngineStats> engine,
-            InstrumentDifficulty<TNoteType> instrumentDifficulty, SongChart chart, RockMeterPreset rockMeterPreset)
+            InstrumentDifficulty<TNoteType> instrumentDifficulty, SongChart chart, RockMeterPreset rockMeterPreset,
+            double engineTimeOffset = 0)
             where TNoteType : Note<TNoteType>
             where TEngineParams : BaseEngineParameters
             where TEngineStats : BaseStats, new() =>
-            Register(engine, instrumentDifficulty, 0, chart, rockMeterPreset);
+            Register(engine, instrumentDifficulty, 0, chart, rockMeterPreset, engineTimeOffset);
 
         public EngineContainer Register<TNoteType, TEngineParams, TEngineStats>(
             BaseEngine<TNoteType, TEngineParams, TEngineStats> engine,
             InstrumentDifficulty<TNoteType> instrumentDifficulty, int harmonyIndex, SongChart chart,
-            RockMeterPreset rockMeterPreset)
+            RockMeterPreset rockMeterPreset, double engineTimeOffset = 0)
             where TNoteType : Note<TNoteType>
             where TEngineParams : BaseEngineParameters
             where TEngineStats : BaseStats, new()
@@ -201,10 +212,12 @@ namespace YARG.Core.Engine
             }
 
             var engineContainer = new EngineContainer<TNoteType, TEngineParams, TEngineStats>(engine,
-                instrumentDifficulty, harmonyIndex, chart, _nextEngineIndex++, this, rockMeterPreset);
+                instrumentDifficulty, harmonyIndex, chart, _nextEngineIndex++, this, rockMeterPreset,
+                engineTimeOffset);
 
             // _previousHappiness = rockMeterPreset.StartingHappiness;
 
+            engine.BandContainer = engineContainer;
             _allEngines.Add(engineContainer);
             AddPlayerToUnisons(engineContainer, chart);
             engine.OnCodaStart += CodaStartHandler;
@@ -232,6 +245,7 @@ namespace YARG.Core.Engine
             _activeCodaCount = 0;
             _currentStarIndex = 0;
             _previousHappiness = 100f;
+            _bandBonusTimeline.Clear();
             _starpowerCount = 0;
             _activeCodaCount = 0;
             _happinessAdjustment = 0f;
@@ -248,6 +262,7 @@ namespace YARG.Core.Engine
                 engineContainer.ResetHappiness();
             }
 
+            _nextUnisonMark = long.MinValue;
             foreach (var unisonEvent in _unisonEvents)
             {
                 unisonEvent.Reset();
@@ -256,12 +271,19 @@ namespace YARG.Core.Engine
             //_noFail = false; There should be no instance where we want to reset this
         }
 
-        public void UpdateEngines(double time)
+        public void UpdateEngines(double inputTime)
         {
+            AwardUnisonBonuses(inputTime, UpdateEngineAtInputTime);
+
             foreach (var engine in _allEngines)
             {
-                engine.UpdateEngine(time);
+                UpdateEngineAtInputTime(engine, inputTime);
             }
+        }
+
+        private static void UpdateEngineAtInputTime(EngineContainer engine, double inputTime)
+        {
+            engine.UpdateEngine(engine.ToEngineTime(inputTime));
         }
 
         public enum EngineCommandType
@@ -278,8 +300,10 @@ namespace YARG.Core.Engine
         public void Unregister(EngineContainer engineContainer)
         {
             RemovePlayerFromUnisons(engineContainer);
+            _bandBonusTimeline.Clear();
             _allEngines.Remove(engineContainer);
             engineContainer.UnsubscribeFromEvents();
+            ReviveIfNobodyFailed();
             RecalculateBandState();
 
             if (engineContainer.BaseEngine.CodaHasStarted)

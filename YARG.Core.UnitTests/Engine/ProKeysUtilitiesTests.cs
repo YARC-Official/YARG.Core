@@ -106,4 +106,20 @@ public class ProKeysUtilitiesTests
     {
         Assert.That(ProKeysUtilities.IsAdjacentKey(noteIndex, adjacentNoteIndex), Is.EqualTo(expected));
     }
+
+    [TestCase(4, 6, false)]
+    [TestCase(16, 18, false)]
+    [TestCase(15, 17, false)]
+    [TestCase(22, 24, false)]
+    [TestCase(11, 13, false)]
+    [TestCase(12, 14, true)]
+    [TestCase(13, 15, true)]
+    [TestCase(18, 20, true)]
+    [TestCase(16, 17, true)]
+    [TestCase(12, 15, false)]
+    public void IsAdjacentKey_UsesTheSameRuleInBothOctaves(int first, int second, bool expected)
+    {
+        Assert.That(ProKeysUtilities.IsAdjacentKey(first, second), Is.EqualTo(expected));
+        Assert.That(ProKeysUtilities.IsAdjacentKey(second, first), Is.EqualTo(expected));
+    }
 }

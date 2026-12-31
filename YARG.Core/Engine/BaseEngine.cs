@@ -196,6 +196,10 @@ namespace YARG.Core.Engine
             return SyncTrack.TimeToTick(time);
         }
 
+        internal double EarliestHitOffset => BaseParameters.HitWindow.GetFrontEnd(BaseParameters.HitWindow.MaxWindow);
+
+        internal double LatestHitOffset => BaseParameters.HitWindow.GetBackEnd(BaseParameters.HitWindow.MaxWindow);
+
         public void Update(double time)
         {
             YargLogger.LogFormatTrace("---- Starting update loop with time {0} ----", time);
@@ -208,7 +212,7 @@ namespace YARG.Core.Engine
             // Update to the given time
             if (InputQueue.Count > 0)
             {
-                YargLogger.LogWarning("Input queue was not fully cleared!");
+                YargLogger.LogTrace("Input queue was not fully cleared!");
             }
 
             YargLogger.LogFormatTrace("Running frame update at {0}", time);
@@ -223,7 +227,7 @@ namespace YARG.Core.Engine
                 // Stop here if the inputs are in the future
                 if (input.Time > time)
                 {
-                    YargLogger.LogFormatWarning(
+                    YargLogger.LogFormatTrace(
                         "Queued input is in the future! Time being updated to: {0}, input time: {1}", time, input.Time);
                     break;
                 }
@@ -255,7 +259,7 @@ namespace YARG.Core.Engine
                 {
                     if (InputQueue.Count > 0)
                     {
-                        YargLogger.LogWarning(
+                        YargLogger.LogTrace(
                             "Input queue was not fully cleared! Remaining inputs are possibly in the future");
                     }
 
@@ -404,7 +408,14 @@ namespace YARG.Core.Engine
 
                 UpdateStarPower();
 
+                // A phrase can make Star Power available during hit processing. Score the
+                // earning note first, then honor a held input at the same timestamp.
+                bool wasReady = CanStarPowerActivate;
                 UpdateHitLogic(time);
+                if (!wasReady)
+                {
+                    ActivateNewlyReadyStarPower();
+                }
             } while (ReRunHitLogic);
         }
 
@@ -459,6 +470,19 @@ namespace YARG.Core.Engine
             RebaseSustains(CurrentTick);
         }
 
+
+        internal EngineManager.EngineContainer? BandContainer { get; set; }
+
+        protected void AddBandBonus(int points)
+        {
+            if (BandContainer == null)
+            {
+                BaseStats.BandBonusScore += BaseStats.BandBonusMultiplier * points;
+                return;
+            }
+
+            BandContainer.AddBandBonus(points);
+        }
 
         public void UpdateBandMultiplier(int multiplier)
         {
@@ -664,10 +688,25 @@ namespace YARG.Core.Engine
             OnComboReset?.Invoke();
         }
 
+        private void ActivateNewlyReadyStarPower()
+        {
+            if (IsStarPowerInputActive && CanStarPowerActivate && !BaseStats.IsStarPowerActive)
+            {
+                ActivateStarPower();
+            }
+        }
+
         public void AwardUnisonBonus()
         {
+            // Participants have already advanced to the unison decision time. Waiting for
+            // their next update would make activation depend on the rendering frame rate.
+            bool wasReady = CanStarPowerActivate;
             GainStarPower(TicksPerQuarterSpBar);
             OnUnisonBonusAwarded?.Invoke();
+            if (!wasReady)
+            {
+                ActivateNewlyReadyStarPower();
+            }
         }
 
         public void AwardCodaBonus(bool success)

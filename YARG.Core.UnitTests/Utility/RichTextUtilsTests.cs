@@ -61,6 +61,27 @@ namespace YARG.Core.UnitTests.Utility
             });
         }
 
+        [TestCase]
+        public void ReplacesTagsRegardlessOfCase()
+        {
+            const string expectedText = "Some formatting with trailing text\n";
+            Assert.Multiple(() =>
+            {
+                foreach (var (tagText, testText, tag) in TEXT_TO_TAG)
+                {
+                    string upperText = testText.Replace($"<{tagText}=", $"<{tagText.ToUpperInvariant()}=")
+                        .Replace($"</{tagText}>", $"</{ToMixedCase(tagText)}>");
+                    string stripped = RichTextUtils.StripRichTextTags(upperText, tag);
+                    Assert.That(stripped, Is.EqualTo(expectedText), $"Tag '{tagText}' was not stripped in another case!");
+                }
+            });
+        }
+
+        private static string ToMixedCase(string text)
+        {
+            return char.ToUpperInvariant(text[0]) + text[1..];
+        }
+
         // Separate test since the implementation is different
         [TestCase]
         public void ReplacesAllTags()

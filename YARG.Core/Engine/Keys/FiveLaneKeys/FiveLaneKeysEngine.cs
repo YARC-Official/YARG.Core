@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using YARG.Core.Chart;
 using YARG.Core.Input;
 using YARG.Core.Logging;
@@ -221,28 +220,6 @@ namespace YARG.Core.Engine.Keys
                 }
                 baseScore += multiplier * scoreForNote;
                 noteScore += scoreForNote;
-
-                double pointsForSustain = Math.Ceiling(note.TickLength / TicksPerSustainPoint);
-                baseScore += multiplier * pointsForSustain;
-                noteScore += pointsForSustain;
-                combo++;
-                // If a note is disjoint, each sustain is counted separately.
-                if (note.IsDisjoint)
-                {
-                    foreach (var child in note.ChildNotes)
-                    {
-                        HashSet<uint> seenNoteTicks = new();
-                        double pointsForDisjoint = Math.Ceiling(child.TickLength / TicksPerSustainPoint);
-                        baseScore += multiplier * pointsForDisjoint;
-                        noteScore += pointsForDisjoint;
-                        // Only increment combo if we haven't already seen a note in that tick
-                        if (!seenNoteTicks.Contains(child.Tick))
-                        {
-                            combo++;
-                            seenNoteTicks.Add(child.Tick);
-                        }
-                    }
-                }
                 combo++;
             }
 

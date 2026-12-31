@@ -388,7 +388,7 @@ namespace YARG.Core.Engine.Keys.Engines
                 return;
             }
 
-            IsStarPowerInputActive = CanStarPowerActivate && !IsStarPowerInputActive;
+            IsStarPowerInputActive = true;
 
             if (NoteIndex < Notes.Count)
             {

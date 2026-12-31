@@ -125,8 +125,8 @@ namespace YARG.Core.Song
                     return null;
                 }
 
-                string updateFilename = Path.Combine(_updateDirectoryAndDtaLastWrite!.Value.FullName, _nodeName, _nodeName + "_update.mid");
-                if (!AbridgedFileInfo.Validate(updateFilename, _updateMidiLastWrite.Value))
+                string? updateFilename = CONUpdateGroup.FindFile(_updateDirectoryAndDtaLastWrite!.Value.FullName, Path.Combine(_nodeName, _nodeName + "_update.mid"));
+                if (updateFilename == null || !AbridgedFileInfo.Validate(updateFilename, _updateMidiLastWrite.Value))
                 {
                     return null;
                 }
@@ -547,7 +547,11 @@ namespace YARG.Core.Song
 
                 if (entry._updateMidiLastWrite.HasValue)
                 {
-                    string updateFile = Path.Combine(entry._updateDirectoryAndDtaLastWrite!.Value.FullName, entry._nodeName, entry._nodeName + "_update.mid");
+                    string? updateFile = CONUpdateGroup.FindFile(entry._updateDirectoryAndDtaLastWrite!.Value.FullName, Path.Combine(entry._nodeName, entry._nodeName + "_update.mid"));
+                    if (updateFile == null)
+                    {
+                        throw new FileNotFoundException("Update midi not located");
+                    }
                     updateMidi = FixedArray.LoadFile(updateFile);
                 }
 
@@ -671,8 +675,8 @@ namespace YARG.Core.Song
             Stream? stream = null;
             if (_updateDirectoryAndDtaLastWrite.HasValue)
             {
-                string updateMoggPath = Path.Combine(_updateDirectoryAndDtaLastWrite.Value.FullName, _subName, _subName + "_update.mogg");
-                if (File.Exists(updateMoggPath))
+                string? updateMoggPath = CONUpdateGroup.FindFile(_updateDirectoryAndDtaLastWrite.Value.FullName, Path.Combine(_subName, _subName + "_update.mogg"));
+                if (updateMoggPath != null)
                 {
                     stream = File.OpenRead(updateMoggPath);
                 }
@@ -685,8 +689,8 @@ namespace YARG.Core.Song
             var image = default(YARGImage);
             if (_updateDirectoryAndDtaLastWrite.HasValue)
             {
-                string updateImgPath = Path.Combine(_updateDirectoryAndDtaLastWrite.Value.FullName, _subName, "gen", _subName + "_keep.png_xbox");
-                if (File.Exists(updateImgPath))
+                string? updateImgPath = CONUpdateGroup.FindFile(_updateDirectoryAndDtaLastWrite.Value.FullName, Path.Combine(_subName, "gen", _subName + "_keep.png_xbox"));
+                if (updateImgPath != null)
                 {
                     image = YARGImage.LoadDXT(updateImgPath);
                 }
@@ -699,8 +703,8 @@ namespace YARG.Core.Song
             var data = default(FixedArray<byte>);
             if (_updateDirectoryAndDtaLastWrite.HasValue)
             {
-                string updateMiloPath = Path.Combine(_updateDirectoryAndDtaLastWrite.Value.FullName, _subName, "gen", _subName + ".milo_xbox");
-                if (File.Exists(updateMiloPath))
+                string? updateMiloPath = CONUpdateGroup.FindFile(_updateDirectoryAndDtaLastWrite.Value.FullName, Path.Combine(_subName, "gen", _subName + ".milo_xbox"));
+                if (updateMiloPath != null)
                 {
                     data = FixedArray.LoadFile(updateMiloPath);
                 }
@@ -713,8 +717,8 @@ namespace YARG.Core.Song
             var data = default(FixedArray<byte>);
             if (_updateDirectoryAndDtaLastWrite.HasValue)
             {
-                string updateVocPath = Path.Combine(_updateDirectoryAndDtaLastWrite.Value.FullName, _subName, _subName + ".voc");
-                if (File.Exists(updateVocPath))
+                string? updateVocPath = CONUpdateGroup.FindFile(_updateDirectoryAndDtaLastWrite.Value.FullName, Path.Combine(_subName, _subName + ".voc"));
+                if (updateVocPath != null)
                 {
                     data = FixedArray.LoadFile(updateVocPath);
                 }

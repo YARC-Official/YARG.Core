@@ -14,7 +14,7 @@ namespace YARG.Core.Audio
             SampleName = sampleName;
             _sampleData = sampleData;
 
-            GlobalAudioHandler.StemSettings[SongStem.VoxSample].OnVolumeChange += SetVolume;
+            GlobalAudioHandler.StemSettings[SongStem.VenueSample].OnVolumeChange += SetVolume;
         }
 
         public void Play()
@@ -142,7 +142,7 @@ namespace YARG.Core.Audio
             {
                 if (!_disposed)
                 {
-                    GlobalAudioHandler.StemSettings[SongStem.VoxSample].OnVolumeChange -= SetVolume;
+                    GlobalAudioHandler.StemSettings[SongStem.VenueSample].OnVolumeChange -= SetVolume;
                     if (disposing)
                     {
                         DisposeManagedResources();

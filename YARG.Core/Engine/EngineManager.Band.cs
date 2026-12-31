@@ -14,7 +14,44 @@ namespace YARG.Core.Engine
         private int _currentStarIndex;
 
         public int[] StarScoreThresholds = new int[NUMBER_OF_STAR_SCORE_THRESHOLDS];
-        public int   BandMultiplier => Math.Max(_starpowerCount * 2, 1);
+        public int   BandMultiplier => GetBandMultiplier(_starpowerCount);
+
+        private readonly BandBonusTimeline _bandBonusTimeline = new();
+
+        internal static int GetBandMultiplier(int starPowerCount) => Math.Max(starPowerCount * 2, 1);
+
+        private void AddBandBonus(EngineContainer player, int points)
+        {
+            if (_allEngines.Count < 2)
+            {
+                return;
+            }
+
+            DiscardSettledBandBonuses();
+            _bandBonusTimeline.ScoreHit(player.CurrentInputTime, player.BaseEngine, points, _starpowerCount);
+        }
+
+        private void RecordStarPowerChange(EngineContainer source, int countChange)
+        {
+            if (_allEngines.Count < 2)
+            {
+                return;
+            }
+
+            DiscardSettledBandBonuses();
+            _bandBonusTimeline.ChangePowerCount(source.CurrentInputTime, source.BaseEngine, countChange);
+        }
+
+        private void DiscardSettledBandBonuses()
+        {
+            double slowestPlayerTime = double.MaxValue;
+            foreach (var player in _allEngines)
+            {
+                slowestPlayerTime = Math.Min(slowestPlayerTime, player.CurrentInputTime);
+            }
+
+            _bandBonusTimeline.DiscardBefore(slowestPlayerTime);
+        }
 
         private int          _activeCodaCount;
 
