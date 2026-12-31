@@ -56,6 +56,46 @@ public class ConHandlerTests
         }
     }
 
+    [TestCase("songs/example/EXAMPLE.mid")]
+    [TestCase("songs/EXAMPLE/example.mid")]
+    [TestCase("songs/example/example.MID")]
+    public void FindListing_IgnoresCase(string listingName)
+    {
+        var listings = new List<CONFileListing>
+        {
+            new() { Name = "songs/example/example.mogg" },
+            new() { Name = listingName },
+        };
+
+        Assert.That(listings.FindListing("songs/example/example.mid", out var listing), Is.True);
+        Assert.That(listing, Is.SameAs(listings[1]));
+    }
+
+    [Test]
+    public void FindListing_PrefersExactCase()
+    {
+        var listings = new List<CONFileListing>
+        {
+            new() { Name = "songs/example/EXAMPLE.mid" },
+            new() { Name = "songs/example/example.mid" },
+        };
+
+        Assert.That(listings.FindListing("songs/example/example.mid", out var listing), Is.True);
+        Assert.That(listing, Is.SameAs(listings[1]));
+    }
+
+    [Test]
+    public void FindListing_ReturnsFalseWhenNoNameMatches()
+    {
+        var listings = new List<CONFileListing>
+        {
+            new() { Name = "songs/example/example.mogg" },
+        };
+
+        Assert.That(listings.FindListing("songs/example/example.mid", out var listing), Is.False);
+        Assert.That(listing, Is.Null);
+    }
+
     [Test]
     public void TryParseListings_WhenPathIndexIsOutOfRange_ReturnsNull()
     {

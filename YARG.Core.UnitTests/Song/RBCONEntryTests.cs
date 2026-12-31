@@ -163,6 +163,19 @@ public class RBCONEntryTests
     }
 
     [Test]
+    public void Create_PackedEntryFindsFilesWithDifferentCaseThanDta()
+    {
+        byte[] midi = File.ReadAllBytes(GetTestMidiPath());
+        using var stream = CreatePackedConStream(RBCONEntry.UNENCRYPTED_MOGG, midi);
+        var listings = CreatePackedConListings("TESTSONG", midi.Length);
+        var parameters = CreateScanParameters("test-root", TEST_NODE_NAME, CreateDta(CreateBasicDta(TEST_NODE_NAME)));
+
+        var result = PackedRBCONEntry.Create(in parameters, listings, stream);
+
+        Assert.That(result.HasValue, Is.True, $"Expected packed RBCON creation to succeed, but got {result.Error}.");
+    }
+
+    [Test]
     public void GetLastWriteTime_ReturnsMostRecentValueAcrossBaseUpdateAndUpgrade()
     {
         var baseMidi = new DateTime(2024, 01, 01, 0, 0, 0, DateTimeKind.Utc);
