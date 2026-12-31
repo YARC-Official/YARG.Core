@@ -88,11 +88,13 @@ namespace YARG.Core.Engine.Vocals
         {
             // Vocals selected, build countdowns from solo vocals line only
             WaitCountdowns = VocalsCountdownNotes.Build(Notes, SyncTrack, Codas);
+            ResyncWaitCountdownIndex();
         }
 
         public void BuildCountdownsFromAllParts(List<VocalsPart> allParts)
         {
             WaitCountdowns = VocalsCountdownNotes.BuildFromParts(allParts, SyncTrack, Codas);
+            ResyncWaitCountdownIndex();
         }
 
         // The first whole tick past the phrase belongs to the next phrase. Use the
