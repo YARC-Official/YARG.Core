@@ -144,9 +144,10 @@ namespace YARG.Core.Song
                 }
             }
 
+            string censorSpecificBase = Path.ChangeExtension(_location, null) + censorSuffix;
             foreach (var format in VIDEO_EXTENSIONS)
             {
-                var censorSpecificPath = Path.ChangeExtension(_location + censorSuffix, format);
+                var censorSpecificPath = censorSpecificBase + format;
                 if (File.Exists(censorSpecificPath))
                 {
                     return new BackgroundResult(BackgroundType.Video, File.OpenRead(censorSpecificPath));
