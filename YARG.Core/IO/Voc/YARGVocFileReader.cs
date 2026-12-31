@@ -200,9 +200,9 @@ namespace YARG.Core.IO.Voc
                     if (VocLipsyncVisemeLookup.TryGetValue(vocVisemeType, out var lipsyncTypes))
                     {
                         // This matches how RB-Tools does it...
-                        lipsyncEvents.Add(new LipsyncEvent(lipsyncTypes.Item1, vocEvent.Value * 0.66f, vocEvent.Time,
+                        lipsyncEvents.Add(new LipsyncEvent(lipsyncTypes.Item1, vocEvent.Value * 0.33f, vocEvent.Time,
                             syncTrack.TimeToTick(vocEvent.Time)));
-                        lipsyncEvents.Add(new LipsyncEvent(lipsyncTypes.Item2, vocEvent.Value * 0.33f, vocEvent.Time,
+                        lipsyncEvents.Add(new LipsyncEvent(lipsyncTypes.Item2, vocEvent.Value * 0.66f, vocEvent.Time,
                             syncTrack.TimeToTick(vocEvent.Time)));
                     }
                     else if (VocOtherVisemeLookup.TryGetValue(vocVisemeType, out var lipsyncType))
