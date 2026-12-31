@@ -194,6 +194,16 @@ namespace YARG.Core.Game
                 return (FiveFretGuitarColors) MemberwiseClone();
             }
 
+            public static readonly int[] RandomColorSlots =
+            {
+                (int) FiveFretGuitarFret.Open,
+                (int) FiveFretGuitarFret.Green,
+                (int) FiveFretGuitarFret.Red,
+                (int) FiveFretGuitarFret.Yellow,
+                (int) FiveFretGuitarFret.Blue,
+                (int) FiveFretGuitarFret.Orange,
+            };
+
             public void Serialize(BinaryWriter writer)
             {
                 writer.Write(OpenFret);

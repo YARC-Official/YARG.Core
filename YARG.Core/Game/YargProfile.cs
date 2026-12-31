@@ -68,6 +68,7 @@ namespace YARG.Core.Game
         public DrumsHighwayItem[] FiveLaneDrumsHighwayOrdering;
 
         public bool UseCymbalModels;
+        public bool RandomColors;
 
         public OpenLaneDisplayType OpenLaneDisplayType;
 
