@@ -351,7 +351,7 @@ namespace YARG.Core.IO
                         break;
                     }
                 }
-                else if (!allowNonAlphetical && ch != '_')
+                else if (!hasApostrophe && !allowNonAlphetical && ch != '_')
                 {
                     int cased = ch | CharacterExtensions.ASCII_LOWERCASE_FLAG;
                     if (cased < 'a' || 'z' < cased)

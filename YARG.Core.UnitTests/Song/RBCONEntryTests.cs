@@ -11,6 +11,19 @@ public class RBCONEntryTests
     private const string TEST_NODE_NAME = "testsong";
 
     [Test]
+    public void CreateDta_SkipsQuotedFieldWithDigitsBeforeSong()
+    {
+        var dta = CreateDta("""
+            (testsong
+              ('context1167')
+              ('song' ('name' "songs/testsong/testsong"))
+            )
+            """);
+
+        Assert.That(dta.Location, Is.EqualTo("songs/testsong/testsong"));
+    }
+
+    [Test]
     public void Create_AppliesFourLaneLeadVocalAndBandIntensities()
     {
         string root = CreateTempDirectory();
