@@ -652,7 +652,16 @@ namespace MoonscraperChartEditor.Song.IO
             uint sus = noteEvent.length;
 
             var newPhrase = new MoonPhrase(tick, sus, type);
-            chart.Add(newPhrase);
+            if (type is MoonPhrase.Type.Starpower)
+            {
+                // Don't let a star power phrase replace one on the same tick: FixOverlappingPhrases keeps the longer
+                // of the two, as the spec and Clone Hero do, instead of whichever was written last
+                chart.specialPhrases.Add(newPhrase);
+            }
+            else
+            {
+                chart.Add(newPhrase);
+            }
         }
 
         private static void ProcessNoteOnEventAsChordFlag(ref NoteProcessParams noteProcessParams,
