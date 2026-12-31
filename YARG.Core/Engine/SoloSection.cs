@@ -2,8 +2,12 @@
 {
     public class SoloSection
     {
+        private int _noteCount;
 
-        public int NoteCount { get; private set; }
+        // note count can vary if a freestyle fill hides solo notes
+        public int NoteCount => _noteCount - HiddenNoteCount;
+
+        public int HiddenNoteCount { get; set; }
 
         public int NotesHit { get; set; }
 
@@ -16,12 +20,12 @@
         {
             StartTick = start;
             EndTick = end;
-            NoteCount = noteCount;
+            _noteCount = noteCount;
         }
 
         public void UpdateNoteCount(int noteCount)
         {
-            NoteCount = noteCount;
+            _noteCount = noteCount;
         }
     }
 }

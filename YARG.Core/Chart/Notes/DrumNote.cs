@@ -31,6 +31,8 @@ namespace YARG.Core.Chart
 
         public bool IsStarPowerActivator => (DrumFlags & DrumNoteFlags.StarPowerActivator) != 0;
 
+        public bool IsFreestyleFillEnd => (DrumFlags & DrumNoteFlags.FreestyleFillEnd) != 0;
+
         public bool IsFlam => (DrumFlags & DrumNoteFlags.Flam) != 0;
 
         public override int LaneNote => Pad;
@@ -159,6 +161,7 @@ namespace YARG.Core.Chart
         KickLane = 1 << 1,
         KickLaneStart = 1 << 2,
         KickLaneEnd = 1 << 3,
+        FreestyleFillEnd = 1 << 4,
         Flam = 1 << 6,
     }
 

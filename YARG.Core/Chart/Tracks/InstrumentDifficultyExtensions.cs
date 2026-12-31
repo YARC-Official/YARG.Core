@@ -799,6 +799,13 @@ namespace YARG.Core.Chart
                                 rightmostNote = note;
                             }
 
+                            if (activationType == StarPowerActivationType.Freestyle)
+                            {
+                                // only the freestyle gem may activate star power here
+                                note.ClearFlag(DrumNoteFlags.StarPowerActivator);
+                                note.ActivateFlag(DrumNoteFlags.FreestyleFillEnd);
+                            }
+
                             // Set every note on this tick as an activation note in the case of AllNotes
                             if (activationType == StarPowerActivationType.AllNotes)
                             {

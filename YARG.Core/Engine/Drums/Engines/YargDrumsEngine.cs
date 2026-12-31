@@ -77,8 +77,16 @@ namespace YARG.Core.Engine.Drums.Engines
 
         protected override void UpdateHitLogic(double time)
         {
+            UpdateFreestyleFill();
+
             // Update bot (will return if not enabled)
             UpdateBot(time);
+
+            if (TryHitFreestyleGem())
+            {
+                OnPadHit?.Invoke(Action!.Value, true, false, false, DrumNoteType.Neutral, HitVelocity.GetValueOrDefault(0));
+                ResetPadState();
+            }
 
             // Only check hit if there are notes left
             if (NoteIndex < Notes.Count)
@@ -188,7 +196,8 @@ namespace YARG.Core.Engine.Drums.Engines
             // If no note was hit but the user hit a pad, then over hit
             if (PadHit != null)
             {
-                OnPadHit?.Invoke(Action!.Value, false, false, ActiveLaneIncludesNote((int) PadHit), DrumNoteType.Neutral, HitVelocity.GetValueOrDefault(0));
+                bool isLaneHit = !IsFreestyleActive && ActiveLaneIncludesNote((int) PadHit);
+                OnPadHit?.Invoke(Action!.Value, false, false, isLaneHit, DrumNoteType.Neutral, HitVelocity.GetValueOrDefault(0));
                 Overhit();
                 ResetPadState();
             }
@@ -196,12 +205,29 @@ namespace YARG.Core.Engine.Drums.Engines
 
         protected override bool CanNoteBeHit(DrumNote note)
         {
+            if (IsNoteBlockedByFill(note))
+            {
+                return false;
+            }
+
             return note.Pad == PadHit || (PadHit != null && note.Pad == (int) FourLaneDrumPad.Wildcard);
     }
 
         protected override void UpdateBot(double time)
         {
-            if (!IsBot || NoteIndex >= Notes.Count)
+            if (!IsBot)
+            {
+                return;
+            }
+
+            if (CurrentFill is { IsFilled: true, Gem: { WasHit: false } } && time >= CurrentFill.EndTime)
+            {
+                Action = ConvertPadToAction(EngineParameters.Mode, CurrentFill.Gem.Pad);
+                PadHit = CurrentFill.Gem.Pad;
+                return;
+            }
+
+            if (NoteIndex >= Notes.Count)
             {
                 return;
             }
@@ -219,6 +245,11 @@ namespace YARG.Core.Engine.Drums.Engines
                 Action = ConvertPadToAction(EngineParameters.Mode, chordNote.Pad);
                 PadHit = chordNote.Pad;
                 CheckForNoteHit();
+            }
+
+            if (IsNoteInFill(note))
+            {
+                ResolveFillNote(note);
             }
         }
 

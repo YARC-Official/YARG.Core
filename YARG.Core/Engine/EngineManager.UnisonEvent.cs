@@ -349,6 +349,21 @@ namespace YARG.Core.Engine
             }
         }
 
+        private void OnStarPowerPhraseReplaced(EngineContainer container, uint tick)
+        {
+            foreach (var unison in _unisonEvents)
+            {
+                // only grant unison bonus if there are other players that play it
+                if (unison.PartCount > 1 &&
+                    unison.ParticipantToPhrase.TryGetValue(container.EngineId, out var phrase) &&
+                    phrase.Tick <= tick && tick < phrase.TickEnd)
+                {
+                    unison.MarkSuccess(container);
+                    return;
+                }
+            }
+        }
+
         public void AwardUnisonBonuses(double inputTime, Action<EngineContainer, double> updateParticipant)
         {
             while (TryGetNextUnisonMark(out long mark) && GetUnisonMarkTime(mark) <= inputTime)
