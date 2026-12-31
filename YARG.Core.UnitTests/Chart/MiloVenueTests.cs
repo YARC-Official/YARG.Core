@@ -59,6 +59,53 @@ public class MiloVenueTests
             }));
     }
 
+    [Test]
+    public void InterleavedPerformerOnOffEventsArePairedByKind()
+    {
+        byte[] animation = CreateTrack("part2_sing", 13,
+            ("on", 30f), ("singalong_on", 60f), ("off", 90f), ("singalong_off", 120f));
+        var venue = LoadVenue(animation);
+
+        Assert.That(venue.PerformerEvents.Select(e => (e.Type, e.Performer, e.Time, e.TimeLength, e.Tick, e.TickLength)),
+            Is.EqualTo(new[]
+            {
+                (PerformerEventType.Singalong, Performer.Guitar, 1.0, 2.0, 960u, 1919u),
+                (PerformerEventType.Singalong, Performer.Guitar, 2.0, 2.0, 1920u, 1919u),
+            }));
+    }
+
+    [Test]
+    public void DuplicatePerformerOnAndUnpairedOffAreIgnored()
+    {
+        byte[] animation = CreateTrack("spot_guitar", 13,
+            ("off", 15f), ("on", 30f), ("on", 45f), ("off", 60f), ("off", 75f), ("on", 90f));
+        var venue = LoadVenue(animation);
+
+        Assert.That(venue.PerformerEvents.Select(e => (e.Type, e.Performer, e.Time, e.TimeLength, e.Tick, e.TickLength)),
+            Is.EqualTo(new[]
+            {
+                (PerformerEventType.Spotlight, Performer.Guitar, 1.0, 1.0, 960u, 959u),
+            }));
+    }
+
+    [Test]
+    public void PerformerEventsFromDifferentTracksArePairedSeparately()
+    {
+        byte[] animation =
+        [
+            .. CreateTrack("spot_guitar", 13, ("on", 30f), ("off", 90f)),
+            .. CreateTrack("spot_bass", 13, ("on", 30f), ("off", 60f)),
+        ];
+        var venue = LoadVenue(animation);
+
+        Assert.That(venue.PerformerEvents.Select(e => (e.Performer, e.Time, e.TimeLength)),
+            Is.EquivalentTo(new[]
+            {
+                (Performer.Guitar, 1.0, 2.0),
+                (Performer.Bass, 1.0, 1.0),
+            }));
+    }
+
     private static byte[] CreateLipsync(string viseme, int startFrame, int endFrame)
     {
         var bytes = new List<byte>(new byte[17]);

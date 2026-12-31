@@ -240,39 +240,58 @@ namespace YARG.Core.Chart
 
         private void HandlePerformer()
         {
+            // an on is paired with the next matching off of the same kind
+            var unpairedOnEvents = new Dictionary<(MiloAnimationType Type, string Kind), MiloAnimationEvent>();
+
             // There has got to be a better way to do this...it works because these parts all happen to be consecutive
             while (_rawEventIndex < _rawEvents.Count && _rawEvents[_rawEventIndex].Type is MiloAnimationType.Part2Sing
                 or MiloAnimationType.Part3Sing or MiloAnimationType.Part4Sing or MiloAnimationType.SpotGuitar
                 or MiloAnimationType.SpotBass or MiloAnimationType.SpotDrums or MiloAnimationType.SpotVocal
                 or MiloAnimationType.SpotKeyboard)
             {
-                // Given the file format, we should never be the last event, but we'll check. If we do happen to be
-                // the last event, we'll skip since it logically has to be an off which we already saw and even if
-                // it isn't, we don't want to set a hanging on.
-                if (_rawEventIndex + 1 >= _rawEvents.Count)
-                {
-                    _rawEventIndex++;
-                    break;
-                }
-
                 var rawEvent = _rawEvents[_rawEventIndex];
-                var nextEvent = _rawEvents[_rawEventIndex + 1];
-                // TODO: may cause issues, e.g. in a 10 on, 20 singalong_on, 30 off, 40 singalong_off, both events will not be added.
-                // If the event is on, check that the next is off and if so calculate the length and add to the list
-                if ((rawEvent.Name == "on" && nextEvent.Type == rawEvent.Type && nextEvent.Name == "off") ||
-                    (rawEvent.Name == "singalong_on" && nextEvent.Type == rawEvent.Type && nextEvent.Name == "singalong_off"))
-                {
-                    var time = rawEvent.Time;
-                    var tick = _chart.SyncTrack.TimeToTick(time);
-                    var length = nextEvent.Time - time;
-                    var tickLength = _chart.SyncTrack.TimeToTick(nextEvent.Time) - tick - 1;
+                _rawEventIndex++;
 
-                    PerformerEvents.Add(new PerformerEvent(PerformerEventLookup[rawEvent.Type],
-                        PerformerLookup[rawEvent.Type], time, length, tick, tickLength));
+                bool isOn;
+                string kind;
+                // on/off and singalong_on/singalong_off cannot happen on the same animation type, so you could probably write fancier code
+                // that doesn't just use a switch like this, but hey it works
+                switch (rawEvent.Name)
+                {
+                    case "on":            isOn = true;  kind = "on";        break;
+                    case "off":           isOn = false; kind = "on";        break;
+                    case "singalong_on":  isOn = true;  kind = "singalong"; break;
+                    case "singalong_off": isOn = false; kind = "singalong"; break;
+                    default: continue;
                 }
 
-                _rawEventIndex++;
+                var key = (rawEvent.Type, kind);
+                if (isOn)
+                {
+                    // Keep the first on if it is repeated before an off
+                    if (!unpairedOnEvents.TryAdd(key, rawEvent))
+                    {
+                        YargLogger.LogFormatDebug("Found duplicate milo performer on event at {0}!", rawEvent.Time);
+                    }
+                    continue;
+                }
+
+                if (!unpairedOnEvents.Remove(key, out var onEvent))
+                {
+                    YargLogger.LogFormatDebug("Found milo performer off event with no corresponding on at {0}!", rawEvent.Time);
+                    continue;
+                }
+
+                var time = onEvent.Time;
+                var tick = _chart.SyncTrack.TimeToTick(time);
+                var length = rawEvent.Time - time;
+                var tickLength = _chart.SyncTrack.TimeToTick(rawEvent.Time) - tick - 1;
+
+                PerformerEvents.Add(new PerformerEvent(PerformerEventLookup[rawEvent.Type],
+                    PerformerLookup[rawEvent.Type], time, length, tick, tickLength));
             }
+
+            // Any remaining on events have no off and are dropped
         }
 
         private void HandleLipsync()
