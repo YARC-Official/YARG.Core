@@ -366,7 +366,8 @@ namespace YARG.Core.Chart
                     }
                 }
             }
-            singalongEvents.Sort((a, b) => a.Tick.CompareTo(b.Tick));
+            singalongEvents.Sort((a, b) =>
+                (a.Tick, a.Performer, a.TickLength).CompareTo((b.Tick, b.Performer, b.TickLength)));
 
             // Remove exact duplicates TODO: does this actually happen in practice?
             for (var i = singalongEvents.Count - 1; i > 0; i--)
