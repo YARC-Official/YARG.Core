@@ -118,7 +118,11 @@ namespace YARG.Core.Song
                 return new BackgroundResult(BackgroundType.Yarground, File.OpenRead(file));
             }
 
-            if (sngFile.TryGetListing(_video, out listing))
+            // Calculate whether video should be censored for this song if there is explicit/clean version available
+            var censorVideo = enableCensoring && (_metadata.SongRating is SongRating.Mature or SongRating.Sensitive_Content);
+
+            // TODO: Actually support censored videos in sng files rather than giving up if censorship is on
+            if (!censorVideo && sngFile.TryGetListing(_video, out listing))
             {
                 return new BackgroundResult(BackgroundType.Video, sngFile.CreateStream(_video, in listing));
             }
@@ -133,7 +137,7 @@ namespace YARG.Core.Song
                         return new BackgroundResult(BackgroundType.Video, sngFile.CreateStream(censoredName, in listing));
                     }
                     string name = stem + format;
-                    if (sngFile.TryGetListing(name, out listing))
+                    if (!censorVideo && sngFile.TryGetListing(name, out listing))
                     {
                         return new BackgroundResult(BackgroundType.Video, sngFile.CreateStream(name, in listing));
                     }
@@ -148,7 +152,7 @@ namespace YARG.Core.Song
                     return new BackgroundResult(BackgroundType.Video, File.OpenRead(censorSpecificPath));
                 }
                 string path = Path.ChangeExtension(_location, format);
-                if (File.Exists(path))
+                if (!censorVideo && File.Exists(path))
                 {
                     return new BackgroundResult(BackgroundType.Video, File.OpenRead(path));
                 }
