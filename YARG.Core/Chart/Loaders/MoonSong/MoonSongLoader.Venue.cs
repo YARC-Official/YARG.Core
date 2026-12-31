@@ -223,7 +223,7 @@ namespace YARG.Core.Chart
             // Sing-along events are not optional, use the text directly
             if (PerformerLookup.TryGetValue(moonEvent.text, out var performer))
             {
-                events.OrderedInsert(new PerformerEvent(type, performer, _moonSong.TickToTime(moonEvent.tick), GetLengthInTime(moonEvent), moonEvent.tick, moonEvent.length));
+                events.OrderedInsertFromBack(new PerformerEvent(type, performer, _moonSong.TickToTime(moonEvent.tick), GetLengthInTime(moonEvent), moonEvent.tick, moonEvent.length));
             }
             else
             {
@@ -311,7 +311,7 @@ namespace YARG.Core.Chart
         {
             if (currentEvent != null && type != null)
             {
-                events.OrderedInsert(new(type.Value,
+                events.OrderedInsertFromBack(new(type.Value,
                     _moonSong.TickToTime(currentEvent.tick),
                     GetLengthInTime(currentEvent),
                     currentEvent.tick,
