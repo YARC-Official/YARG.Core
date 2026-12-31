@@ -421,14 +421,13 @@ namespace YARG.Core.Extensions
         )
             where TList : IList<TItem>
         {
-            for (int i = list.Count - 1; i >= 0; i--)
+            int i = list.Count - 1;
+            while (i >= 0 && comparer(list[i], item) > 0)
             {
-                if (comparer(list[i], item) <= 0)
-                {
-                    list.Insert(i + 1, item);
-                    break;
-                }
+                i--;
             }
+
+            list.Insert(i + 1, item);
         }
 
         /// <summary>
@@ -445,15 +444,13 @@ namespace YARG.Core.Extensions
         )
             where TList : IList<TItem>
         {
-            int count = list.Count;
-            for (int i = 0; i < count; i++)
+            int i = 0;
+            while (i < list.Count && comparer(list[i], item) <= 0)
             {
-                if (comparer(list[i], item) > 0)
-                {
-                    list.Insert(i, item);
-                    break;
-                }
+                i++;
             }
+
+            list.Insert(i, item);
         }
 
         /// <summary>
