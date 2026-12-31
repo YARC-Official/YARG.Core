@@ -5,43 +5,42 @@ namespace YARG.Core.Chart
     /// <summary>
     /// A performer on the venue's stage.
     /// </summary>
-    [Flags]
     public enum Performer
     {
-        None = 0,
+        None,
 
-        Guitar   = 1 << 0,
-        Bass     = 1 << 1,
-        Drums    = 1 << 2,
-        Vocals   = 1 << 3,
-        Keyboard = 1 << 4,
+        Guitar,
+        Bass,
+        Drums,
+        Vocals,
+        Keyboard,
     }
 
     /// <summary>
-    /// A venue event involving the performers on-stage.
+    /// A venue event involving a single performer on-stage.
     /// </summary>
     public class PerformerEvent : VenueEvent, ICloneable<PerformerEvent>
     {
         public PerformerEventType Type { get; }
-        public Performer Performers { get; }
+        public Performer Performer { get; }
 
-        public PerformerEvent(PerformerEventType type, Performer performers,
+        public PerformerEvent(PerformerEventType type, Performer performer,
             double time, double timeLength, uint tick, uint tickLength)
             : base(time, timeLength, tick, tickLength)
         {
             Type = type;
-            Performers = performers;
+            Performer = performer;
         }
 
         public PerformerEvent(PerformerEvent other) : base(other)
         {
             Type = other.Type;
-            Performers = other.Performers;
+            Performer = other.Performer;
         }
 
         public PerformerEvent Clone()
         {
-            return new(this);
+            return new PerformerEvent(this);
         }
     }
 

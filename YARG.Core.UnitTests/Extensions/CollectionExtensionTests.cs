@@ -261,9 +261,15 @@ public class CollectionExtensionTests
         void AssertInsertPosition(TimeData data, int index)
         {
             var items = _items[..]; // Don't modify the original list
-            items.OrderedInsert(data, _itemComparer);
+            insert(items, data);
+            Assert.That(items, Has.Count.EqualTo(_items.Count + 1));
             Assert.That(items[index], Is.EqualTo(data));
         }
+
+        // Empty list
+        var empty = new List<TimeData>();
+        insert(empty, (1.0, 1));
+        Assert.That(empty, Is.EqualTo(new List<TimeData> { (1.0, 1) }));
 
         // New time positions
         AssertInsertPosition((-1.0, 0), 0);
