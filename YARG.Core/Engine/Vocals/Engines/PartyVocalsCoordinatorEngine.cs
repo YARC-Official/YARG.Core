@@ -152,6 +152,7 @@ namespace YARG.Core.Engine.Vocals.Engines
         // coordinator's private "consumed" ledger, fed to GetNextPercussionNote so a note
         // isn't re-offered after it's resolved. Cleared on Reset (rewind/practice).
         private readonly HashSet<VocalNote> _resolvedPercussion = new();
+        private readonly Func<VocalNote, bool> _isPercussionResolved;
 
         public PartyVocalsCoordinatorEngine(
             InstrumentDifficulty<VocalNote> noteTrack,
@@ -164,6 +165,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             bool useSharedDirectCredit = false)
             : base(noteTrack, syncTrack, engineParameters, isBot)
         {
+            _isPercussionResolved = _resolvedPercussion.Contains;
             SchedulePhraseEnds = useSharedDirectCredit;
             int partCount = allParts.Count;
 
@@ -478,7 +480,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             // the solo bot path (YargVocalsEngine.UpdateBot's percussion branch).
             if (IsBot)
             {
-                var botPercussion = GetNextPercussionNote(Notes[NoteIndex], CurrentTick, _resolvedPercussion.Contains);
+                var botPercussion = GetNextPercussionNote(Notes[NoteIndex], CurrentTick, _isPercussionResolved);
                 if (botPercussion is not null && CurrentTime >= botPercussion.Time)
                 {
                     HasHit = true;
@@ -1017,7 +1019,7 @@ namespace YARG.Core.Engine.Vocals.Engines
             }
 
             var phrase = Notes[NoteIndex];
-            var percussion = GetNextPercussionNote(phrase, CurrentTick, _resolvedPercussion.Contains);
+            var percussion = GetNextPercussionNote(phrase, CurrentTick, _isPercussionResolved);
             if (percussion is not null)
             {
                 // Gate on the full hit window (front/back tolerance), mirroring solo
