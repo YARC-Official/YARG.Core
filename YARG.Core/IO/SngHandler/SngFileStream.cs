@@ -16,7 +16,9 @@ namespace YARG.Core.IO
         private readonly string _filename;
         private readonly SngFileListing _listing;
         private readonly FixedArray<byte> _dataBuffer = FixedArray<byte>.AllocVectorAligned(BUFFER_SIZE);
+        private readonly object _disposeLock = new();
 
+        private bool _disposed;
         private int  _bufferIndex;
         private int  _bufferPosition;
         private int  _position;
@@ -61,53 +63,61 @@ namespace YARG.Core.IO
 
         public override int Read(byte[] buffer, int offset, int count)
         {
-            if (offset < 0 || count < 0)
+            lock (_disposeLock)
             {
-                throw new ArgumentOutOfRangeException();
-            }
-
-            if (buffer == null)
-            {
-                throw new ArgumentNullException();
-            }
-
-            if (buffer.Length < offset + count)
-            {
-                throw new ArgumentException();
-            }
-
-            if (_position == _listing.Length)
-            {
-                return 0;
-            }
-
-            int read = 0;
-            while (read < count && _position < _listing.Length)
-            {
-                if (_bufferIndex == -1 ||_bufferPosition == BUFFER_SIZE)
+                if (_disposed)
                 {
-                    UpdateBuffer();
+                    return 0;
                 }
 
-                int available = BUFFER_SIZE - _bufferPosition;
-                long remainingInFile = _listing.Length - _position;
-                if (available > remainingInFile)
+                if (offset < 0 || count < 0)
                 {
-                    available = (int)remainingInFile;
+                    throw new ArgumentOutOfRangeException();
                 }
 
-                int amount = count - read;
-                if (amount > available)
+                if (buffer == null)
                 {
-                    amount = available;
+                    throw new ArgumentNullException();
                 }
 
-                Unsafe.CopyBlock(ref buffer[offset + read], ref _dataBuffer[_bufferPosition], (uint) amount);
-                read += amount;
-                _position += amount;
-                _bufferPosition += amount;
+                if (buffer.Length < offset + count)
+                {
+                    throw new ArgumentException();
+                }
+
+                if (_position == _listing.Length)
+                {
+                    return 0;
+                }
+
+                int read = 0;
+                while (read < count && _position < _listing.Length)
+                {
+                    if (_bufferIndex == -1 ||_bufferPosition == BUFFER_SIZE)
+                    {
+                        UpdateBuffer();
+                    }
+
+                    int available = BUFFER_SIZE - _bufferPosition;
+                    long remainingInFile = _listing.Length - _position;
+                    if (available > remainingInFile)
+                    {
+                        available = (int)remainingInFile;
+                    }
+
+                    int amount = count - read;
+                    if (amount > available)
+                    {
+                        amount = available;
+                    }
+
+                    Unsafe.CopyBlock(ref buffer[offset + read], ref _dataBuffer[_bufferPosition], (uint) amount);
+                    read += amount;
+                    _position += amount;
+                    _bufferPosition += amount;
+                }
+                return read;
             }
-            return read;
         }
 
 
@@ -150,8 +160,17 @@ namespace YARG.Core.IO
         {
             if (disposing)
             {
-                _dataBuffer.Dispose();
-                _tracker.Dispose();
+                lock (_disposeLock)
+                {
+                    if (_disposed)
+                    {
+                        return;
+                    }
+
+                    _disposed = true;
+                    _dataBuffer.Dispose();
+                    _tracker.Dispose();
+                }
             }
         }
 
